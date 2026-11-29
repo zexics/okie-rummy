@@ -579,7 +579,8 @@ body.dealing .hand .card{visibility:hidden}
 .backbtn{font-size:1.05em}
 
 /* home screen: centred vertically on phones */
-@media (max-width:899px){ #app:has(> .home){justify-content:center} #app > .home{margin-top:0} }
+/* auto margins centre it when there is room, and never push the top buttons off-screen when there is not */
+@media (max-width:899px){ #app > .home{margin-top:auto;margin-bottom:auto} }
 
 /* tall phones in the Home Screen app: use the full screen height and keep clear of the home bar */
 @supports (height:100lvh){ @media (max-width:899px){ html,body{height:100lvh} } }
@@ -1252,7 +1253,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       st.phase = 'play'; st.playStart = w.hand.length;
       log(st, w.name + ' took the ' + cardLabel(card) + '.');
     } else {
-      w.buys += 1;
+      w.buys += 1; w.boughtId = card.id;   // bots must not turn around and throw this card away
       const extra = drawFromStock(st, rng);
       if (extra) w.hand.push(extra);
       log(st, w.name + ' bought the ' + cardLabel(card) + ' (buy ' + w.buys + ' of ' + RULES.maxBuys + ').');
@@ -1478,7 +1479,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
         const i = handIndex(me.hand, a.id);
         if (i < 0) return fail('Card not in your hand');
         if (me.hand.length < 2) return fail('Your last card has to be played on a set, not discarded');
-        const c = me.hand.splice(i, 1)[0];
+        const c = me.hand.splice(i, 1)[0]; me.boughtId = null;
         st.discard.push(c);
         log(st, me.name + ' discarded ' + cardLabel(c) + '.');
         st.undo = { idx: idx, card: c, prevLast: st.lastDiscarder, prevSeq: st.discardSeq, prevBuyOpen: st.buyOpen };   // lets you take the discard back until the next player acts
@@ -1713,6 +1714,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const withTop = me.hand.concat([top]);
     const ctx = cfg(level).memory ? makeCtx(st, me) : null;
     const keep = pickDiscard({ hand: withTop, down: false }, contract, null, { ctx: ctx });
+    if (keep === top && cfg(level).takeMin >= 0.4) return false;   // taking it only to throw it back changes nothing
     const after = withTop.filter(function (c) { return c !== keep; });
     return potential(after, contract, ctx) - potential(me.hand, contract, ctx) >= cfg(level).takeMin;
   }
@@ -1771,6 +1773,8 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const hand = me.hand;
     let pool = hand.filter(function (c) { return !E.isJoker(c); });
     if (!pool.length) pool = hand;
+    // a card I just paid a buy for is never the one I throw back (that would waste the buy and block the others)
+    if (me.boughtId && opts.keepBought !== false) { const rest0 = pool.filter(function (c) { return c.id !== me.boughtId; }); if (rest0.length) pool = rest0; }
     const opp = opts.feed && st ? nextOpp(st, me) : null;
     let best = null, bestScore = Infinity;
     // expert lookahead only when the hand is already close to the requirement (it is the slow part)
@@ -1840,6 +1844,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const keep = pickDiscard({ hand: withTop, down: false }, contract, null, { ctx: ctx });
     const after = withTop.filter(function (x) { return x !== keep; });
     // a card that lets me go down right away is always worth a buy
+    if (keep === top && !E.isJoker(top)) return false;     // I would only throw this card straight back: not worth a buy
     if (c.smartBuy && findDown(withTop, contract)) return true;
     let gain = E.isJoker(top) ? 99 : potential(after, contract, ctx) - potential(me.hand, contract, ctx);
     let need = c.buyMin;
@@ -3775,4 +3780,4 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 </script>
 </body>
 </html>
-<!-- build 1795847976 -->
+<!-- build 1795937827 -->

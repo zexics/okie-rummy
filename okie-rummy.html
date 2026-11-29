@@ -2757,6 +2757,17 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const sy = window.pageYOffset || document.documentElement.scrollTop || 0, sb = document.body.scrollTop || 0, sh = app.offsetHeight;
     const sx = window.pageXOffset || document.documentElement.scrollLeft || 0, sw = app.offsetWidth;
     const vv = window.visualViewport, vvx = vv ? vv.offsetLeft : 0, vvy = vv ? vv.offsetTop : 0, vvs = vv ? vv.scale : 1;
+    // scroll anchor: whatever the player is looking at stays exactly where it is on screen, even if the table above it grows
+    let anchor = null;
+    if (sy > 0 || sb > 0) {
+      let bestD = 1e9;
+      ['.side', '.hand', '.banner', '.contract', '.pile.stock'].forEach(function (sel) {
+        const el = document.querySelector(sel); if (!el) return;
+        const r = el.getBoundingClientRect(); if (r.bottom <= 0 || r.top >= window.innerHeight) return;
+        const dd = Math.abs(r.top + r.height / 2 - window.innerHeight / 2);
+        if (dd < bestD) { bestD = dd; anchor = { sel: sel, top: r.top }; }
+      });
+    }
     app.style.minHeight = sh + 'px'; if (sx > 0) app.style.minWidth = sw + 'px';   // keep the page the same size while we rebuild so the view never moves
     app.textContent = '';
     gameUI = null;
@@ -2772,8 +2783,15 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     if (modalOpen) document.querySelectorAll('.overlay, .overlay .modal').forEach(function (el) { el.style.animation = 'none'; });   // don't replay the pop-in on every move
     const putBack = function (later) {
       if (later && (touching || Date.now() - userMoveT < 450)) return;   // the player is browsing right now: leave them alone
-      if (Math.abs((window.pageYOffset || 0) - sy) > 1 || Math.abs((window.pageXOffset || 0) - sx) > 1) window.scrollTo(sx, sy);
-      if (sb > 0 && Math.abs(document.body.scrollTop - sb) > 2) document.body.scrollTop = sb;
+      let moved = false;
+      if (anchor) {
+        const ae = document.querySelector(anchor.sel);
+        if (ae) { const d = ae.getBoundingClientRect().top - anchor.top; if (Math.abs(d) > 1) { guarding = true; if (sb > 0 || document.body.scrollTop > 0) document.body.scrollTop += d; else window.scrollTo(window.pageXOffset || 0, (window.pageYOffset || 0) + d); guardY = curY(); requestAnimationFrame(function () { guarding = false; guardY = curY(); }); } moved = true; }
+      }
+      if (!moved) {
+        if (Math.abs((window.pageYOffset || 0) - sy) > 1 || Math.abs((window.pageXOffset || 0) - sx) > 1) window.scrollTo(sx, sy);
+        if (sb > 0 && Math.abs(document.body.scrollTop - sb) > 2) document.body.scrollTop = sb;
+      }
       if (vv && vvs > 1.01 && (Math.abs(vv.offsetLeft - vvx) > 2 || Math.abs(vv.offsetTop - vvy) > 2)) window.scrollTo((window.pageXOffset || 0) + (vvx - vv.offsetLeft), (window.pageYOffset || 0) + (vvy - vv.offsetTop));   // pinch-zoomed: pan back to where they were
     };
     putBack();
@@ -3877,4 +3895,4 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 </script>
 </body>
 </html>
-<!-- build 1795987822 -->
+<!-- build 1795988170 -->

@@ -1462,7 +1462,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
         }
         if (!cards.length) return fail('Pick at least one card');
         const left = me.hand.length - cards.length;
-        if (left < 2 && !(left === 0 && me.hand.length === 2)) return fail('Keep at least one card. To go out, you need exactly 2 cards that both play. Otherwise discard.');
+        if (left === 1 || (left < 0)) return fail('Keep at least 2 cards, or play every card to go out. Otherwise discard.');
         const plan = layAllPlan(st.melds, cards);
         if (!plan) return fail('Those cards do not all fit on the sets on the table');
         const items2 = [];
@@ -1545,7 +1545,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       'Once you are down, you can add cards to anyone\'s laid-down sets on your turns, including the turn you go down.',
       'Buying: right after someone discards, anyone who has not gone down yet can press Buy to grab that card out of turn. The game pauses. Everyone ahead of the buyer (starting with the player whose turn it is) can Approve or Take it instead. A buyer also draws 1 extra card from the stock. You get 3 buys per round, and you cannot buy once you have gone down.',
       'Dead cards: when a card is bought, every card under it in the discard pile is dead. Nobody can take or buy a dead card, so the next player has to draw from the stock. New discards on top are live again.',
-      'You can go out by going down with every card in your hand. Otherwise, to go out you need exactly 2 cards in hand that both play on sets, then press Play both cards and go out. You can never lay off down to just 1 card, so discard instead and wait for a card that plays.',
+      'You can go out by going down with every card in your hand. Otherwise, to go out, every card left in your hand has to play on the sets on the table. Press Play all cards and go out and they all play at once. You can never lay off down to just 1 card, so discard instead and wait for a card that plays.',
       'When someone goes out, everyone else adds up what is left in their hand: Ace 15, 8 through King 10, 2 through 7 five, Joker 25.',
       'A round only ends when someone goes out. If the stock runs out, the discard pile is reshuffled.',
       'After round 6, the lowest total score wins.'
@@ -1826,6 +1826,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       if (groups && pd && !pd.error && Math.random() < (cfg(level).downProb == null ? 1 : cfg(level).downProb)) return { type: 'down', groups: groups };
     } else {
       if (me.hand.length === 2 && E.goOutPlan(st.melds, me.hand)) return { type: 'goOut' };
+      if (me.hand.length >= 3 && E.layAllPlan && E.layAllPlan(st.melds, me.hand)) return { type: 'layAll', ids: me.hand.map(function (c) { return c.id; }) };
       for (const c of me.hand) {
         if (me.hand.length <= 2) break;
         for (const m of st.melds) {
@@ -2713,7 +2714,9 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const ring = document.querySelector('.ring'), contract = document.querySelector('.contract');
     if (ring && contract) {            // keep the top player's name and card count clear of the round banner
       ring.style.marginTop = '';
+      const keepPos = contract.style.position; contract.style.position = 'relative';      // measure where the banner really sits in the page, not where it is stuck while you scroll
       const cb = contract.getBoundingClientRect();
+      contract.style.position = keepPos;
       let top = Infinity;
       document.querySelectorAll('.seat').forEach(function (st) { top = Math.min(top, st.getBoundingClientRect().top); });
       const need = cb.bottom + 22 - top;     // 22px leaves room for the little turn arrow
@@ -2722,7 +2725,9 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const banner = document.querySelector('.gamewrap .banner, .banner');
     if (!banner) return;
     banner.style.marginTop = '';
+    const keepB = banner.style.position; banner.style.position = 'relative';
     const br = banner.getBoundingClientRect();
+    banner.style.position = keepB;
     let over = 0;
     document.querySelectorAll('.seat').forEach(function (st) {
       const r = st.getBoundingClientRect();
@@ -3356,18 +3361,22 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       bar.append(h('button', { class: 'green goout', onclick: function () { selected = new Set(); act({ type: 'goOut' }); } }, 'PLAY BOTH CARDS AND GO OUT'));
       return;
     }
+    if (gameUI.down && gameUI.canPlay && V.hand.length >= 3 && E.layAllPlan(V.melds, V.hand)) {        // the whole hand plays: go out in one move
+      bar.append(h('button', { class: 'green goout', onclick: function () { selected = new Set(); act({ type: 'layAll', ids: V.hand.map(function (c) { return c.id; }) }); } }, 'PLAY ALL ' + V.hand.length + ' CARDS AND GO OUT'));
+      return;
+    }
     if (!cards || !cards.length) return;
     // several cards that fit on DIFFERENT sets: one button plays them all
     if (cards.length >= 2) {
       const left = V.hand.length - cards.length;
-      const plan = (left >= 2 || (left === 0 && V.hand.length === 2)) ? E.layAllPlan(V.melds, cards) : null;
+      const plan = (left >= 2 || left === 0) ? E.layAllPlan(V.melds, cards) : null;
       if (plan) {
         const sets = {}; plan.forEach(function (pl) { sets[pl.meldId] = 1; });
         const nsets = Object.keys(sets).length;
         bar.append(h('button', { class: 'green goout', onclick: function () { selected = new Set(); act({ type: 'layAll', ids: cards.map(function (c) { return c.id; }) }); } },
-          (left === 0 ? 'PLAY BOTH CARDS AND GO OUT' : 'PLAY ALL ' + cards.length + ' CARDS') + (nsets > 1 ? ' (on ' + nsets + ' sets)' : '')));
+          (left === 0 ? 'PLAY ALL ' + cards.length + ' CARDS AND GO OUT' : 'PLAY ALL ' + cards.length + ' CARDS') + (nsets > 1 ? ' (on ' + nsets + ' sets)' : '')));
       } else if (left < 2 && E.layAllPlan(V.melds, cards)) {
-        bar.append(h('span', { class: 'muted' }, 'Those all play, but you must keep at least 2 cards (or hold exactly 2 to go out). Select fewer.'));
+        bar.append(h('span', { class: 'muted' }, 'Those all play, but you must keep at least 2 cards (or play every card to go out).'));
       }
     }
     const btns = [];
@@ -3902,4 +3911,4 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 </script>
 </body>
 </html>
-<!-- build 1795991138 -->
+<!-- build 1795991878 -->

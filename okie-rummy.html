@@ -1700,16 +1700,16 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
   const LEVELS = {
     easy:   { takeMin: 3,   blunder: 0.6, buyMin: 1e9, buyProb: 0, downProb: 0.5 },
     normal: { takeMin: 1,   blunder: 0.15, buyMin: 3,  buyProb: 0.35, downProb: 0.85 },
-    hard:   { keepFits: true, memory: true, feed: true, takeMin: 0.5, blunder: 0, buyMin: 2, buyProb: 0.9, downProb: 1 },
+    hard:   { keepFits: true, memory: true, feed: true, takeMin: 1, blunder: 0, buyMin: 2, buyProb: 0.9, downProb: 1 },
     // expert: everything hard does, plus it plans for the cards that would let it go down, and spends its buys carefully
-    expert: { keepFits: true, memory: true, feed: true, look: true, smartBuy: true, takeMin: 0.4, blunder: 0, buyMin: 1.5, buyProb: 1, downProb: 1 }
+    expert: { keepFits: true, memory: true, feed: true, look: true, smartBuy: true, takeMin: 1.5, blunder: 0, buyMin: 1.5, buyProb: 1, downProb: 1 }
   };
   function cfg(level) { return LEVELS[level] || LEVELS.normal; }
 
   function topDiscard(st) { return st.discard[st.discard.length - 1]; }
 
   /* Would this player take the top discard as their draw? */
-  function wouldTake(st, pid, level) {
+  function wouldTake(st, pid, level, strict) {
     if (E.isTopDead && E.isTopDead(st)) return false;
     const me = st.players.find(function (p) { return p.id === pid; });
     const top = topDiscard(st);
@@ -1731,7 +1731,8 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const keep = pickDiscard({ hand: withTop, down: false }, contract, null, { ctx: ctx });
     if (keep === top && cfg(level).takeMin >= 0.4) return false;   // taking it only to throw it back changes nothing
     const after = withTop.filter(function (c) { return c !== keep; });
-    return potential(after, contract, ctx) - potential(me.hand, contract, ctx) >= cfg(level).takeMin;
+    const need = strict ? Math.max(cfg(level).takeMin, cfg(level).memory ? 3 : 0) : cfg(level).takeMin;   // answering someone's buy: only take it if it really fits my sets
+    return potential(after, contract, ctx) - potential(me.hand, contract, ctx) >= need;
   }
 
   /* After you're down: how likely is this card to be playable on a set later? */
@@ -1846,7 +1847,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
   /* Answer to someone else's buy: take the card only if it's their own turn and they want it. */
   function respond(st, pid, level) {
     const cur = st.players[st.turn];
-    return (cur.id === pid && wouldTake(st, pid, level)) ? 'take' : 'approve';
+    return (cur.id === pid && wouldTake(st, pid, level, true)) ? 'take' : 'approve';
   }
 
   /* Should this (eligible) bot press Buy on the card that was just discarded? */
@@ -3738,12 +3739,18 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       });
       ry = 0; for (let r = 0; r < centers.length - 1; r++) if (y >= (centers[r] + centers[r + 1]) / 2) ry = r + 1;
     }
-    let idx = 0;
-    others.forEach(function (c) {
-      const r = c.getBoundingClientRect(), row = rowOf(all.indexOf(c));
-      if (row < ry) idx++; else if (row === ry && x > r.left + r.width / 2) idx++;
-    });
-    return { idx: idx, others: others };
+    // the gold bar sits on the boundary between two visible cards; the card lands on whichever boundary is closest to where it is held
+    let before = 0;
+    const rowCards = [];
+    others.forEach(function (c) { const row = rowOf(all.indexOf(c)); if (row < ry) before++; else if (row === ry) rowCards.push(c); });
+    let k = 0, bestD = 1e9;
+    for (let q = 0; q <= rowCards.length; q++) {
+      const bx = q < rowCards.length ? rowCards[q].getBoundingClientRect().left : (rowCards.length ? rowCards[rowCards.length - 1].getBoundingClientRect().right : x);
+      const dd = Math.abs(x - bx); if (dd < bestD) { bestD = dd; k = q; }
+    }
+    const idx = before + k;
+    const mark = k < rowCards.length ? { el: rowCards[k], after: false } : (rowCards.length ? { el: rowCards[rowCards.length - 1], after: true } : null);
+    return { idx: idx, others: others, mark: mark };
   }
   function setupDrag() {
     let d = null;
@@ -3765,7 +3772,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       if (!d.build) {                                   // show where the card will land
         const di = handDropIdx(d.mem, d.cx0 + dx, d.cy0 + dy);
         document.querySelectorAll('.hand .card.dropbefore,.hand .card.dropafter').forEach(function (c) { c.classList.remove('dropbefore', 'dropafter'); });
-        const t = di.others[di.idx]; if (t) t.classList.add('dropbefore'); else if (di.others.length) di.others[di.others.length - 1].classList.add('dropafter');
+        if (di.mark) di.mark.el.classList.add(di.mark.after ? 'dropafter' : 'dropbefore');
       }
       if (d.build) {
         const under = document.elementsFromPoint(e.clientX, e.clientY).map(function (el) { return el.closest && el.closest('.slot'); }).filter(Boolean)[0];
@@ -3895,4 +3902,4 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 </script>
 </body>
 </html>
-<!-- build 1795988170 -->
+<!-- build 1795991138 -->

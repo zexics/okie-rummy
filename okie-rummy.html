@@ -317,7 +317,7 @@ td b{color:var(--gold);font-size:26px;font-weight:400}
 /* ---------- phone ---------- */
 @media (max-width:430px){
   .building .ring{display:none}
-  #app{padding:8px 6px calc(12px + env(safe-area-inset-bottom));gap:8px}
+  #app{padding:calc(8px + var(--sat)) 6px calc(12px + env(safe-area-inset-bottom));gap:8px}
   .ring{aspect-ratio:1/1.08}
   .ring .felt{inset:12% 0 12% 0}
   .seat{min-width:66px;max-width:84px;font-size:14px;padding:2px 4px 3px;border-width:2px;border-radius:10px}
@@ -459,7 +459,7 @@ body.big .banner.withbuy{position:sticky;bottom:8px;z-index:40}
 .diff{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 
 .ghostcard{filter:drop-shadow(0 0 10px var(--gold)) drop-shadow(0 6px 6px rgba(0,0,0,.5))}
-.flylabel{position:fixed;z-index:80;transform:translate(-50%,-100%);background:#1a1230ee;border:3px solid var(--gold);border-radius:10px;color:var(--gold);padding:4px 10px;font-size:18px;white-space:nowrap;pointer-events:none;animation:flylab 2.3s ease-out both}
+.flylabel{position:fixed;z-index:80;transform:translate(-50%,-100%);background:#1a1230ee;border:3px solid var(--gold);border-radius:10px;color:var(--gold);padding:4px 10px;font-size:18px;white-space:normal;text-align:center;max-width:calc(100vw - 16px);pointer-events:none;animation:flylab 2.3s ease-out both}
 @keyframes flylab{0%{opacity:0;margin-top:8px}12%{opacity:1;margin-top:0}80%{opacity:1}100%{opacity:0;margin-top:-14px}}
 body.big .flylabel{font-size:26px}
 
@@ -570,7 +570,9 @@ body.dealing .hand .card{visibility:hidden}
   .seat.sright .msets{right:100%;margin-right:8px;align-items:flex-end}
   .seat .msets .mc{min-width:18px;height:28px;font-size:13px}.seat .msets .mc b{font-size:14px}.seat .msets .mc i{font-size:13px}
 }
-@media (display-mode:standalone){ body{padding-top:env(safe-area-inset-top)} }
+/* keep the whole page clear of the notch / Dynamic Island (--sat is measured in app.js; env() is the normal source) */
+:root{--sat:env(safe-area-inset-top,0px)}
+#app{padding-top:calc(10px + var(--sat))}
 .slot .cards{flex-wrap:wrap;gap:4px;overflow:visible}.slot .cards .card{margin-left:0}
 
 /* 14+ cards on a phone: two rows */
@@ -607,6 +609,10 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 
 .hand .card{-webkit-tap-highlight-color:transparent}
 .hand .card:not(.sel){translate:0 0}
+
+/* drag in the hand: a gold bar shows where the card will land */
+.hand .card.dropbefore::after,.hand .card.dropafter::after{content:'';position:absolute;top:-6px;bottom:-6px;width:6px;border-radius:3px;background:var(--gold);box-shadow:0 0 10px var(--gold);z-index:90;pointer-events:none}
+.hand .card.dropbefore::after{left:-5px}.hand .card.dropafter::after{right:-5px}
 
 </style>
 </head>
@@ -1712,6 +1718,15 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     if (me.down) return st.melds.some(function (m) { return E.canLayoff(m, top); });
     const contract = E.RULES.contracts[(st.round || 1) - 1];
     const withTop = me.hand.concat([top]);
+    // already able to go down: a card that goes straight onto my own sets is a free card off my hand, so take it
+    if (cfg(level).keepFits) {
+      const g = findDown(me.hand, contract);
+      if (g) {
+        const a = E.planDown(me.hand, g, st.melds), b = E.planDown(withTop, g, st.melds);
+        const n = function (pd) { return pd && !pd.error ? pd.groups.reduce(function (t, x) { return t + x.ids.length; }, 0) + (pd.out ? 1 : 0) : -1; };
+        if (n(a) >= 0 && n(b) > n(a)) return true;
+      }
+    }
     const ctx = cfg(level).memory ? makeCtx(st, me) : null;
     const keep = pickDiscard({ hand: withTop, down: false }, contract, null, { ctx: ctx });
     if (keep === top && cfg(level).takeMin >= 0.4) return false;   // taking it only to throw it back changes nothing
@@ -2341,7 +2356,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       h('div', { class: 'dbsub' }, d.text));
     document.body.append(el);
     try { Sound.meld(); } catch (e) {}
-    clearTimeout(showDownBanner._t); showDownBanner._t = setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 450); }, 4200);
+    clearTimeout(showDownBanner._t); showDownBanner._t = setTimeout(function () { el.classList.add('out'); setTimeout(function () { el.remove(); }, 450); }, 2700);
   }
   function setView(v) {
     const prev = V;
@@ -2715,6 +2730,23 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     if (over > 0) banner.style.marginTop = Math.ceil((over + 10) / z) + 'px';
   }
 
+  let touching = false, userMoveT = 0;
+  ['touchstart', 'touchmove', 'wheel', 'pointerdown', 'mousedown', 'keydown'].forEach(function (t) { document.addEventListener(t, function () { userMoveT = Date.now(); if (t === 'touchstart') touching = true; }, { passive: true, capture: true }); });
+  ['touchend', 'touchcancel'].forEach(function (t) { document.addEventListener(t, function () { touching = false; userMoveT = Date.now(); }, { passive: true, capture: true }); });
+  /* Scroll guard: remember where the player is browsing, and if the page ever jumps away by itself (no finger on the screen), put it back. */
+  let guardY = 0, guarding = false;
+  function curY() { return Math.max(document.body.scrollTop || 0, window.pageYOffset || 0, document.documentElement.scrollTop || 0); }
+  function setY(y) { if (document.body.scrollTop !== undefined && getComputedStyle(document.body).overflowY !== 'visible') document.body.scrollTop = y; if ((window.pageYOffset || 0) !== y) window.scrollTo(window.pageXOffset || 0, y); }
+  document.addEventListener('scroll', function (e) {
+    if (e.target !== document && e.target !== document.body && e.target !== document.documentElement) return;
+    const y = curY();
+    if (touching || guarding) { guardY = y; return; }                                              // the player is scrolling: follow them
+    const coasting = Date.now() - userMoveT < 1800;                                                // a flick is still gliding: only stop big sudden jumps
+    if (Math.abs(y - guardY) > (coasting ? 150 : 3)) {                                                             // a jump nobody asked for
+      guarding = true; setY(guardY);
+      requestAnimationFrame(function () { guarding = false; const now = curY(); if (Math.abs(now - guardY) > 2) guardY = now; });
+    } else guardY = y;
+  }, { passive: true, capture: true });
   function render(ev, prev) {
     const app = document.getElementById('app');
     const before = captureRects();
@@ -2723,7 +2755,9 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const keep = SCROLLERS.map(function (sel) { return Array.prototype.map.call(app.parentNode.querySelectorAll(sel), function (el) { return [el.scrollTop, el.scrollLeft]; }); });
     const modalOpen = !!document.querySelector('.overlay .modal');
     const sy = window.pageYOffset || document.documentElement.scrollTop || 0, sb = document.body.scrollTop || 0, sh = app.offsetHeight;
-    if (sy > 0 || sb > 0) app.style.minHeight = sh + 'px';       // keep the page tall while we rebuild so the scroll position survives
+    const sx = window.pageXOffset || document.documentElement.scrollLeft || 0, sw = app.offsetWidth;
+    const vv = window.visualViewport, vvx = vv ? vv.offsetLeft : 0, vvy = vv ? vv.offsetTop : 0, vvs = vv ? vv.scale : 1;
+    app.style.minHeight = sh + 'px'; if (sx > 0) app.style.minWidth = sw + 'px';   // keep the page the same size while we rebuild so the view never moves
     app.textContent = '';
     gameUI = null;
     if (!V) app.append(homeScreen());
@@ -2736,11 +2770,19 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       Array.prototype.forEach.call(app.parentNode.querySelectorAll(sel), function (el, i) { const sv = keep[k][i]; if (sv && (sv[0] || sv[1])) { el.scrollTop = sv[0]; el.scrollLeft = sv[1]; } });
     });
     if (modalOpen) document.querySelectorAll('.overlay, .overlay .modal').forEach(function (el) { el.style.animation = 'none'; });   // don't replay the pop-in on every move
-    if (sy > 0 || sb > 0) {
-      if (sy > 0) window.scrollTo(0, sy);
-      if (sb > 0) document.body.scrollTop = sb;
-      app.style.minHeight = '';
+    const putBack = function (later) {
+      if (later && (touching || Date.now() - userMoveT < 450)) return;   // the player is browsing right now: leave them alone
+      if (Math.abs((window.pageYOffset || 0) - sy) > 1 || Math.abs((window.pageXOffset || 0) - sx) > 1) window.scrollTo(sx, sy);
       if (sb > 0 && Math.abs(document.body.scrollTop - sb) > 2) document.body.scrollTop = sb;
+      if (vv && vvs > 1.01 && (Math.abs(vv.offsetLeft - vvx) > 2 || Math.abs(vv.offsetTop - vvy) > 2)) window.scrollTo((window.pageXOffset || 0) + (vvx - vv.offsetLeft), (window.pageYOffset || 0) + (vvy - vv.offsetTop));   // pinch-zoomed: pan back to where they were
+    };
+    putBack();
+    app.style.minHeight = ''; app.style.minWidth = '';
+    putBack();
+    // iOS settles the scroll position a moment later, and pinch-zoomed views can slip too: check again and put the view back where the player left it
+    if (sy > 0 || sx > 0 || sb > 0 || vvs > 1.01) {
+      requestAnimationFrame(function () { putBack(true); requestAnimationFrame(function () { putBack(true); }); });
+      setTimeout(function () { putBack(true); }, 120);
     }
     applyBubbles();
     try { refreshScores(); scheduleAuto(); } catch (e) { console.error('extras', e && e.stack); }
@@ -3323,6 +3365,16 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
   }
 
   /* The cards in your hand fan out and bob. Overlap automatically on narrow screens. */
+  /* How a long hand is split into rows on a phone. HAND_MODE: A = fill rows of 8, B = even rows of at most 8, C = even rows of at most 6 */
+  let HAND_MODE = 'B';
+  function handRowSizes(n) {
+    const max = HAND_MODE === 'C' ? 6 : 8;
+    if (n <= max) return [n];
+    if (HAND_MODE === 'A') { const out = []; let left = n; while (left > 0) { out.push(Math.min(max, left)); left -= max; } return out; }
+    const rows = Math.ceil(n / max), base = Math.floor(n / rows), extra = n % rows, out = [];
+    for (let r = 0; r < rows; r++) out.push(base + (r < extra ? 1 : 0));
+    return out;
+  }
   function layoutHand() {
     const hand = document.querySelector('.hand');
     if (!hand) return;
@@ -3334,21 +3386,26 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       cards.forEach(function (c) { c.style.marginLeft = '0'; c.style.setProperty('--rot', '0deg'); c.style.setProperty('--ty', '0px'); c.style.setProperty('--d', '0s'); c.style.setProperty('--z', '1'); });
       return;
     }
-    if (n > 13 && window.innerWidth < 900) {            // phones: with 14+ cards, use two rows so every card can be tapped
-      const k = Math.ceil(n / 2), W2 = (hand.clientWidth || 340) - 8, cw2 = cards[0].offsetWidth || 50;
-      hand.classList.add('two');
-      cards.forEach(function (c, i) {
-        const first = i === 0 || i === k, rowN = i < k ? k : n - k, ri = i < k ? i : i - k, mid2 = (rowN - 1) / 2;
-        const strip2 = rowN > 1 ? Math.min(cw2 + 8, Math.max(22, (W2 - cw2) / (rowN - 1))) : cw2;
-        c.style.marginLeft = first ? '0' : (strip2 - cw2 + (c.classList.contains('gfirst') ? 10 : 0)) + 'px';
-        c.style.setProperty('--rot', ((ri - mid2) * 2.5) + 'deg');
-        c.style.setProperty('--ty', (Math.pow(ri - mid2, 2) * 0.6) + 'px');
-        c.style.setProperty('--d', (-(i * 0.37)) + 's');
-        c.style.setProperty('--z', String(i + 1));
+    const sizes = window.innerWidth < 900 ? handRowSizes(n) : [n];
+    if (sizes.length > 1) {                              // phones: long hands wrap into rows so every card can be grabbed
+      const cs2 = getComputedStyle(hand), W2 = (hand.clientWidth || 340) - (parseFloat(cs2.paddingLeft) || 0) - (parseFloat(cs2.paddingRight) || 0) - 14, cw2 = cards[0].offsetWidth || 50;
+      hand.classList.add('two'); hand.dataset.rows = sizes.join(',');
+      let i = 0;
+      sizes.forEach(function (rowN, r) {
+        const mid2 = (rowN - 1) / 2, strip2 = rowN > 1 ? Math.min(cw2 + 8, Math.max(22, (W2 - cw2) / (rowN - 1))) : cw2;
+        for (let ri = 0; ri < rowN; ri++, i++) {
+          const c = cards[i];
+          c.style.marginLeft = ri === 0 ? '0' : (strip2 - cw2 + (c.classList.contains('gfirst') ? 10 : 0)) + 'px';
+          c.style.setProperty('--rot', ((ri - mid2) * 2) + 'deg');
+          c.style.setProperty('--ty', (Math.pow(ri - mid2, 2) * 0.5) + 'px');
+          c.style.setProperty('--d', (-(i * 0.37)) + 's');
+          c.style.setProperty('--z', String(i + 1));
+        }
+        if (r < sizes.length - 1) { const br = document.createElement('div'); br.className = 'rowbreak'; hand.insertBefore(br, cards[i]); }
       });
-      const br = document.createElement('div'); br.className = 'rowbreak'; hand.insertBefore(br, cards[k]);
       return;
     }
+    delete hand.dataset.rows;
     const W = (hand.clientWidth || 340) - 8, cw = cards[0].offsetWidth || 50;
     let strip = cw + 8;
     if (n > 1) strip = Math.min(cw + 8, Math.max(24, (W - cw) / (n - 1)));
@@ -3467,6 +3524,10 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     const el = h('div', { class: 'flylabel' }, text);
     el.style.left = (r.left + r.width / 2) + 'px'; el.style.top = (r.top - 4) + 'px';
     document.body.append(el);
+    // keep the whole label on screen (side seats are close to the edges on a phone)
+    const w = el.offsetWidth, vw = document.documentElement.clientWidth, m = 8;
+    let cx = r.left + r.width / 2; cx = Math.max(m + w / 2, Math.min(vw - m - w / 2, cx));
+    el.style.left = cx + 'px'; if (r.top - 4 < el.offsetHeight + 60) el.style.top = (r.bottom + el.offsetHeight + 8) + 'px';
     setTimeout(function () { el.remove(); }, 2400);
   }
   function flights(before, ev, prev) {
@@ -3627,7 +3688,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
   /* Drag cards in your hand to put them in your own order */
   /* While you drag, a copy of the card (or the whole group) is glued to your finger or mouse. */
   function startGhost(d) {
-    const first = d.mem[0].getBoundingClientRect();
+    const first = d.mem[0].getBoundingClientRect(); const cr0 = d.card.getBoundingClientRect(); d.cx0 = cr0.left + cr0.width / 2; d.cy0 = cr0.top + cr0.height / 2;
     const g = h('div', { class: 'dragghost' });
     g.style.left = first.left + 'px'; g.style.top = first.top + 'px';
     d.mem.forEach(function (c, i) {
@@ -3642,7 +3703,29 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
   function endGhost(d) {
     if (d.ghost) { d.ghost.remove(); d.ghost = null; }
     d.mem.forEach(function (c) { c.classList.remove('dragging'); c.style.translate = ''; });
+    document.querySelectorAll('.hand .card.dropbefore,.hand .card.dropafter').forEach(function (c) { c.classList.remove('dropbefore', 'dropafter'); });
     const dp = document.querySelector('.pile.disc'); if (dp) dp.classList.remove('dropok');
+  }
+  /* Where would a dragged card land? Works for one row and for the two-row hand (14+ cards on a phone). */
+  function handDropIdx(mem, x, y) {
+    const all = Array.prototype.slice.call(document.querySelectorAll('.hand .card'));
+    const hand = document.querySelector('.hand'), sizes = hand && hand.dataset.rows ? hand.dataset.rows.split(',').map(Number) : [all.length];
+    const rowOf = function (i) { let t = 0; for (let r = 0; r < sizes.length; r++) { t += sizes[r]; if (i < t) return r; } return sizes.length - 1; };
+    const others = all.filter(function (c) { return mem.indexOf(c) < 0; });
+    let ry = 0;
+    if (sizes.length > 1) {
+      const centers = sizes.map(function (n, r) {
+        let st = 0; for (let q = 0; q < r; q++) st += sizes[q];
+        const sl = all.slice(st, st + n); return sl.reduce(function (t, c) { const b = c.getBoundingClientRect(); return t + b.top + b.height / 2; }, 0) / Math.max(1, sl.length);
+      });
+      ry = 0; for (let r = 0; r < centers.length - 1; r++) if (y >= (centers[r] + centers[r + 1]) / 2) ry = r + 1;
+    }
+    let idx = 0;
+    others.forEach(function (c) {
+      const r = c.getBoundingClientRect(), row = rowOf(all.indexOf(c));
+      if (row < ry) idx++; else if (row === ry && x > r.left + r.width / 2) idx++;
+    });
+    return { idx: idx, others: others };
   }
   function setupDrag() {
     let d = null;
@@ -3661,6 +3744,11 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       if (d.ghost) d.ghost.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
       const dpile = document.querySelector('.pile.disc');
       if (dpile && !d.build) { const over = document.elementsFromPoint(e.clientX, e.clientY).some(function (el) { return el.closest && el.closest('.pile.disc'); }); dpile.classList.toggle('dropok', over && !!(gameUI && gameUI.canPlay)); }
+      if (!d.build) {                                   // show where the card will land
+        const di = handDropIdx(d.mem, d.cx0 + dx, d.cy0 + dy);
+        document.querySelectorAll('.hand .card.dropbefore,.hand .card.dropafter').forEach(function (c) { c.classList.remove('dropbefore', 'dropafter'); });
+        const t = di.others[di.idx]; if (t) t.classList.add('dropbefore'); else if (di.others.length) di.others[di.others.length - 1].classList.add('dropafter');
+      }
       if (d.build) {
         const under = document.elementsFromPoint(e.clientX, e.clientY).map(function (el) { return el.closest && el.closest('.slot'); }).filter(Boolean)[0];
         document.querySelectorAll('.slot.drop').forEach(function (x) { if (x !== under) x.classList.remove('drop'); });
@@ -3687,8 +3775,7 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
         selected = new Set(); act({ type: 'discard', id: was.id }); render(); return;
       }
       const others = Array.prototype.filter.call(document.querySelectorAll('.hand .card'), function (c) { return was.mem.indexOf(c) < 0; });
-      let idx = 0;
-      others.forEach(function (c) { const r = c.getBoundingClientRect(); if (e.clientX > r.left + r.width / 2) idx++; });
+      const idx0 = handDropIdx(was.mem, was.cx0 + (e.clientX - was.x), was.cy0 + (e.clientY - was.y)); let idx = idx0.idx;
       const grp = groups.find(function (g) { return g.indexOf(was.id) >= 0; });
       let ids = others.map(function (c) { return c.dataset.id; });
       let block = [was.id];
@@ -3738,7 +3825,17 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
     S: 'M12 1.5C12 1.5 3 9 3 14.2A4.6 4.6 0 0 0 11 17.3C10.9 19.5 10 21 8.4 22.5H15.6C14 21 13.1 19.5 13 17.3A4.6 4.6 0 0 0 21 14.2C21 9 12 1.5 12 1.5Z',
     C: 'M12 1.5A4.5 4.5 0 0 0 8.3 8.6 4.8 4.8 0 1 0 11 16.9C10.9 19.3 10 21 8.4 22.5H15.6C14 21 13.1 19.3 13 16.9A4.8 4.8 0 1 0 15.7 8.6 4.5 4.5 0 0 0 12 1.5Z'
   };
+  /* Home Screen app: if iOS reports no top inset, fall back to a notch-sized gap so the menu is never under the clock */
+  function fixSafeTop() {
+    try {
+      const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;top:0;left:0;height:0;padding-top:env(safe-area-inset-top,0px);visibility:hidden';
+      document.body.appendChild(probe); const sat = probe.getBoundingClientRect().height || parseFloat(getComputedStyle(probe).paddingTop) || 0; probe.remove();
+      const standalone = window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode:standalone)').matches);
+      if (standalone && sat < 20 && Math.max(screen.width, screen.height) >= 800 && screen.width < 500) document.documentElement.style.setProperty('--sat', '54px');
+    } catch (e) {}
+  }
   document.addEventListener('DOMContentLoaded', function () {
+    fixSafeTop();
     const sprite = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
       Object.keys(PIPS).map(function (k) { return '<symbol id="p-' + k + '" viewBox="0 0 24 24"><path d="' + PIPS[k] + '"/></symbol>'; }).join('') +
       '</defs></svg>';
@@ -3773,11 +3870,11 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
       if (saved && saved.code && !net) { net = new Client(saved.code, saved.name); }
     } catch (e) { /* ignore */ }
   });
-  window.__rummy = { view: function () { return V; }, net: function () { return net; }, sel: function () { return selected; } };
+  window.__rummy = { handMode: function (m) { HAND_MODE = m; render(); }, view: function () { return V; }, net: function () { return net; }, sel: function () { return selected; } };
 })();
 
 
 </script>
 </body>
 </html>
-<!-- build 1795937827 -->
+<!-- build 1795987822 -->

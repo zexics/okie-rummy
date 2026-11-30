@@ -625,6 +625,14 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 
 @keyframes cbye{to{opacity:0;transform:translateX(-50%) translateY(-8px)}}.pilebubble.bye{animation:cbye .25s ease-in forwards}
 
+/* round-over and other popups: the whole overlay scrolls, so the Back to lobby / Deal button can always be reached even when players still hold many cards */
+.overlay{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;align-items:flex-start;touch-action:pan-y}
+.overlay>.modal{margin:auto;max-height:none;overflow:visible}
+.overlay .modal table .cards{display:flex;flex-wrap:wrap;gap:2px;max-width:100%}
+.overlay .modal td{vertical-align:middle}
+.overlay .modal>button.orange:last-child{position:sticky;bottom:0;z-index:5;width:100%;box-shadow:0 -10px 14px var(--panel)}
+.logmodal,.scoremodal{max-height:none}
+
 </style>
 </head>
 <body>
@@ -2259,8 +2267,33 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
   function readLogs() { try { return JSON.parse(localStorage.getItem(LOGS_KEY) || '[]'); } catch (e) { return memLogs; } }
   function writeLogs(a) { memLogs = a; try { localStorage.setItem(LOGS_KEY, JSON.stringify(a)); } catch (e) { /* storage full or blocked: memory copy still works this session */ } }
   function readCur() { try { return JSON.parse(localStorage.getItem(CUR_KEY) || 'null'); } catch (e) { return memCur; } }
-  function writeCur(o) { memCur = o; try { if (o) localStorage.setItem(CUR_KEY, JSON.stringify(o)); else localStorage.removeItem(CUR_KEY); } catch (e) { /* ignore */ } }
-  function archiveLog(entry) { const a = readLogs(); a.unshift(entry); writeLogs(a.slice(0, 30)); }
+  function writeCur(o) { memCur = o; try { if (o) localStorage.setItem(CUR_KEY, JSON.stringify(o)); else localStorage.removeItem(CUR_KEY); } catch (e) { /* ignore */ } if (o) syncLogs(); }
+  function archiveLog(entry) { const a = readLogs(); a.unshift(entry); writeLogs(a.slice(0, 30)); setTimeout(syncLogs, 600); }
+  /* Copies finished (and in-progress) game logs into the artifact's database so the owner can ask Claude to analyze them. Quietly does nothing outside the artifact. */
+  let syncing = false, lastSync = 0;
+  function syncLogs(force) {
+    const now = Date.now();
+    if (syncing || !window.claude || !window.claude.use || (!force && now - lastSync < 20000)) return;
+    syncing = true; lastSync = now;
+    window.claude.use('db').then(function (db) {
+      if (!db) return;
+      let done = {}; try { done = JSON.parse(localStorage.getItem('rummy.logsync') || '{}'); } catch (e) { done = {}; }
+      const cur = readCur(), items = readLogs().concat(cur && cur.text ? [cur] : []);
+      let chain = Promise.resolve();
+      items.forEach(function (e) {
+        if (!e || !e.text) return;
+        const id = 'g' + e.t, sig = e.note + '|' + e.text.length;
+        if (done[id] === sig) return;
+        chain = chain.then(function () {
+          return db.doc('gamelogs/' + id).set({ t: e.t, title: e.title, note: e.note, text: e.text, saved: Date.now() }).then(function () {
+            done[id] = sig; try { localStorage.setItem('rummy.logsync', JSON.stringify(done)); } catch (x) { /* ignore */ }
+          });
+        });
+      });
+      return chain;
+    }).catch(function () { /* logs are a bonus: never bother the player */ }).then(function () { syncing = false; });
+  }
+  setTimeout(function () { syncLogs(true); }, 4000);
   Host.prototype.logText = function () {
     const g = this.game; if (!g) return '';
     const head = ['Okie Rummy game log', 'Started: ' + new Date(this.gameStart || Date.now()).toString(), 'Players: ' + this.seats.map(function (x) { return x.name + (x.bot ? ' (bot)' : ''); }).join(', '), 'Computer level: ' + (this.level || 'normal'), 'Rules: 3+ same rank = book, 4+ same suit in a row = run, lowest total wins', ''];
@@ -2680,8 +2713,16 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, fallback); else fallback();
   }
   function downloadText(name, text) {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; document.body.append(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    function plain() {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; document.body.append(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    }
+    if (window.claude && window.claude.use) {                       // inside the Claude artifact, saving goes through its own save prompt
+      window.claude.use('downloads').then(function (d) {
+        if (!d) return plain();
+        return d.save({ filename: name, data: text }).catch(function (e) { if (!e || e.code !== 'declined') plain(); });
+      }).catch(plain);
+    } else plain();
   }
   /* Guests (and the host too, as a fallback) get the public record: everything that happened at the table, without hidden hands or stock draws. */
   function pubLogText() {
@@ -4121,4 +4162,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796027080 -->
+<!-- build 1796081953 -->

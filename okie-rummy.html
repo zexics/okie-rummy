@@ -633,6 +633,16 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 .overlay .modal>button.orange:last-child{position:sticky;bottom:0;z-index:5;width:100%;box-shadow:0 -10px 14px var(--panel)}
 .logmodal,.scoremodal{max-height:none}
 
+/* calm mode: still, steady highlights instead of pulsing, wiggling or bobbing */
+body.calm .logo span,body.calm .code,body.calm .hand .card .face,body.calm .card.sel .face,body.calm .card .bg.star,
+body.calm .pchip.turn,body.calm .seat.turn,body.calm .seat.buying,body.calm .buybtn.hot,body.calm .pile.can .stackwrap,
+body.calm .pile.disc.ready .stackwrap,body.calm .laybar .goout,body.calm .meld.target,body.calm .mset.target,
+body.calm .pchip.turn::before,body.calm .seat.turn::before,body.calm .barks{animation:none!important}
+body.calm .card.sel .face{transform:translateY(-8px)}
+body.calm .modal,body.calm .overlay.late .modal{animation:fadein .25s both!important}
+body.calm .overlay.late,body.calm .overlay.late .modal{animation-delay:0s!important}
+body.calm .pilebubble{animation:none}
+
 </style>
 </head>
 <body>
@@ -661,6 +671,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
   'use strict';
   const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const FX = {};
+  let calm = false;                                   // calm mode: no shaking, confetti, big banners or drifting background
 
   /* ---------- swirling background (low-res canvas, scaled up, so it looks like pixel paint) ---------- */
   FX.background = function (canvas) {
@@ -701,7 +712,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     }
     function frame(ts) {
       requestAnimationFrame(frame);
-      if (document.hidden || ts - last < 40) return;       // about 25 frames a second
+      if (calm || document.hidden || ts - last < 40) return;       // about 25 frames a second
       last = ts; t += 0.01; draw();     // slow drift
     }
     size(); draw();
@@ -799,7 +810,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     a.onfinish = function () { el.remove(); };
   };
   FX.shake = function (el, px) {
-    if (reduced || !el.animate) return;
+    if (reduced || calm || !el.animate) return;
     px = px || 6;
     el.animate([
       { transform: 'translate(0,0)' }, { transform: 'translate(' + px + 'px,' + (-px / 2) + 'px) rotate(.4deg)' },
@@ -808,6 +819,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     ], { duration: 380, easing: 'ease-out' });
   };
   FX.bigText = function (text) {
+    if (calm) return;
     if (!document.body.animate) return;
     const el = document.createElement('div'); el.className = 'bigtext'; el.textContent = text;
     document.body.append(el);
@@ -820,7 +832,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     a.onfinish = function () { el.remove(); };
   };
   FX.confetti = function () {
-    if (reduced) return;
+    if (reduced || calm) return;
     let cv;
     try { cv = document.createElement('canvas'); cv.id = 'fxcanvas'; cv.width = innerWidth; cv.height = innerHeight; document.body.append(cv); } catch (e) { return; }
     const ctx = cv.getContext && cv.getContext('2d'); if (!ctx) { cv.remove(); return; }
@@ -855,6 +867,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     }, delay || 0);
   };
   FX.reduced = reduced;
+  FX.setCalm = function (v) { calm = !!v; FX.calm = calm; };
   window.FX = FX;
 })();
 
@@ -3075,6 +3088,17 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     } }, on() ? 'Big view: on' : 'Big view: off');
     return b;
   }
+  /* Calm mode (on by default): the page stops pulsing, wiggling, shaking and drifting, so nothing jumps out at you. */
+  function applyCalm(on) { document.body.classList.toggle('calm', on); if (window.FX && FX.setCalm) FX.setCalm(on); }
+  let CALM = true; try { CALM = localStorage.getItem('rummy.calm') !== 'off'; } catch (e) { /* ignore */ }
+  setTimeout(function () { applyCalm(CALM); }, 0);
+  function calmBtn() {
+    const b = h('button', { class: 'ghost small', onclick: function () {
+      CALM = !CALM; applyCalm(CALM); b.textContent = CALM ? 'Motion: calm' : 'Motion: full';
+      try { localStorage.setItem('rummy.calm', CALM ? 'on' : 'off'); } catch (e) { /* ignore */ }
+    } }, CALM ? 'Motion: calm' : 'Motion: full');
+    return b;
+  }
   function soundBtn() {
     const b = h('button', { class: 'ghost small', onclick: function () { b.textContent = Sound.toggle() ? 'Sound: on' : 'Sound: off'; } }, Sound.on ? 'Sound: on' : 'Sound: off');
     return b;
@@ -3093,7 +3117,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const fanCards = [{ r: 1, s: 'S' }, { r: 13, s: 'H' }, { r: 0, s: 'J' }, { r: 12, s: 'D' }, { r: 11, s: 'C' }].map(function (c, i, a) {
       const el = cardEl({ id: 'x' + i, r: c.r, s: c.s }, { oid: true });
       el.style.setProperty('--rot', ((i - 2) * 9) + 'deg'); el.style.setProperty('--ty', (Math.abs(i - 2) * 6) + 'px');
-      el.querySelector('.face').style.animation = 'bob 3.2s ease-in-out infinite'; el.querySelector('.face').style.animationDelay = (-i * 0.5) + 's';
+      if (!CALM) el.querySelector('.face').style.animation = 'bob 3.2s ease-in-out infinite'; el.querySelector('.face').style.animationDelay = (-i * 0.5) + 's';
       void a; return el;
     });
     const last = lastRoom();
@@ -3121,7 +3145,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         h('button', { class: 'ghost small', onclick: function () { Sound.unlock(); const n = needName(); if (!n) return; net = new Host(n, false); net.changed(); } }, 'Practice vs computer'),
         h('button', { class: 'ghost small', onclick: function () { Sound.unlock(); const n = needName(); if (!n) return; net = new Host(n, false); net.send({ t: 'demo', id: net.me }); } }, 'Try playing on sets (demo)'),
         h('button', { class: 'ghost small', onclick: function () { modal = 'rules'; render(); } }, 'How to play'),
-        bigBtn(), soundBtn()));
+        bigBtn(), soundBtn(), calmBtn()));
   }
 
   function lobbyScreen() {
@@ -3136,7 +3160,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     });
     const parts = [];
     parts.push(h('div', { class: 'bar' }, h('span', { class: 'chip' }, APP_NAME), h('span', { class: 'grow' }),
-      bigBtn(), soundBtn(),
+      bigBtn(), soundBtn(), calmBtn(),
       h('button', { class: 'ghost small', onclick: function () { modal = 'rules'; render(); } }, 'Rules'),
       h('button', { class: 'ghost small', onclick: function () { askConfirm('Leave this room?', 'Leave', leaveRoom); } }, 'Leave')));
     if (connBanner) parts.push(h('div', { class: 'conn' }, connBanner));
@@ -3235,7 +3259,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       V.hostId === V.youId && V.players.some(function (p) { return p.bot; }) ? h('button', { class: 'ghost small', onclick: function () { const o = [1, 2, 3, 5]; net.send({ t: 'speed', v: o[(o.indexOf(V.speed || 1) + 1) % o.length] }); } }, 'Speed: ' + (V.speed || 1) + 'x') : null,
       V.hostId === V.youId && V.players.some(function (p) { return p.bot; }) ? h('button', { class: (V.paused ? 'orange' : 'ghost') + ' small', onclick: function () { net.send({ t: 'pause', on: !V.paused }); } }, V.paused ? 'Resume' : 'Pause') : null,
       bigBtn(),
-      soundBtn(),
+      soundBtn(), calmBtn(),
       h('button', { class: 'ghost small', onclick: function () { showLog(); } }, 'Log'),
       h('button', { class: 'ghost small', onclick: function () { showScores(); } }, 'Scores'),
       h('button', { class: 'ghost small', onclick: function () { modal = 'rules'; render(); } }, 'Rules'),
@@ -3764,6 +3788,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const dy = (from.top + from.height / 2) - (to.top + to.height / 2);
     const sc = Math.max(0.3, Math.min(2.5, from.width / to.width));
     if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && Math.abs(sc - 1) < 0.05) return;
+    if (CALM) { spin = 0; dur = Math.min(dur || 460, 260); delay = Math.min(delay || 0, 120); }
     el.style.zIndex = '55';
     const a = el.animate([
       { translate: dx + 'px ' + dy + 'px', scale: String(sc), rotate: (spin ? (Math.random() * 40 - 20) : 0) + 'deg' },
@@ -4163,4 +4188,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796082060 -->
+<!-- build 1796082150 -->

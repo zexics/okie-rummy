@@ -623,6 +623,8 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 .mset.target::after{content:'';position:absolute;inset:-8px}
 .seat .msets{pointer-events:none}
 
+@keyframes cbye{to{opacity:0;transform:translateX(-50%) translateY(-8px)}}.pilebubble.bye{animation:cbye .25s ease-in forwards}
+
 </style>
 </head>
 <body>
@@ -2455,7 +2457,17 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const ld = v.lastDown ? v.lastDown.seq : 0, op = v.oops ? v.oops.seq : 0;
     if (seenDown === null || !prev || prev.status === 'lobby') { seenDown = ld; seenOops = op; return; }
     if (ld > seenDown) { seenDown = ld; showDownBanner(v.lastDown, v); }
-    if (op > seenOops) { seenOops = op; try { Sound.bark(); } catch (e) {} oopsBubble = { until: Date.now() + 3500, kind: v.oops.kind, meldId: v.oops.meldId, name: v.oops.name }; }
+    if (op !== seenOops) {                                   // a lower number means a new game started, so it still counts
+      const was = seenOops; seenOops = op;
+      if (op > 0 && v.oops) {
+        try { Sound.bark(); } catch (e) {}
+        const mine = oopsBubble = { until: Date.now() + 2000, kind: v.oops.kind, meldId: v.oops.meldId, name: v.oops.name };
+        setTimeout(function () {                              // never leave Daisy on screen: fade out and remove after 2 seconds
+          document.querySelectorAll('.pilebubble').forEach(function (e) { e.classList.add('bye'); setTimeout(function () { e.remove(); }, 250); });
+          if (oopsBubble === mine) oopsBubble = null;
+        }, 1750);
+      }
+    }
   }
   function showDownBanner(d, v) {
     const old = document.getElementById('downban'); if (old) old.remove();
@@ -4109,4 +4121,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796026838 -->
+<!-- build 1796027080 -->

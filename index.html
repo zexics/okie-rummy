@@ -1121,8 +1121,9 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
   function log(st, msg, detail) {
     st.log.push(msg); if (st.log.length > 50) st.log.shift();
     (st.full = st.full || []).push('[R' + (st.round || 0) + ' T' + (st.turns || 0) + '] ' + (detail || msg));
+    (st.pub = st.pub || []).push('[R' + (st.round || 0) + ' T' + (st.turns || 0) + '] ' + msg);   // public lines only: what every player could see at the table
   }
-  function logFull(st, msg) { (st.full = st.full || []).push(msg); }
+  function logFull(st, msg, pub) { (st.full = st.full || []).push(msg); if (pub) (st.pub = st.pub || []).push(msg); }
   function handIndex(hand, id) { for (let i = 0; i < hand.length; i++) if (hand[i].id === id) return i; return -1; }
   function contractFor(st) { return RULES.contracts[st.round - 1]; }
 
@@ -1155,9 +1156,9 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     st.result = null;
     st.buyOpen = true; st.lastDiscarder = -1; st.pending = null; st.reshuffles = 0; st.turns = 0; st.deadBelow = 0;  // the face-up starter card can be bought too
     log(st, 'Round ' + st.round + ': ' + contractText(contractFor(st)) + '. ' + st.players[st.turn].name + ' goes first.');
-    logFull(st, '--- ROUND ' + st.round + ' (' + contractText(contractFor(st)) + ') ---');
+    logFull(st, '--- ROUND ' + st.round + ' (' + contractText(contractFor(st)) + ') ---', true);
     st.players.forEach(function (p) { logFull(st, '  deal ' + p.name + (p.bot ? ' (bot)' : '') + ': ' + p.hand.map(cardLabel).join(' ')); });
-    logFull(st, '  first discard: ' + cardLabel(st.discard[0]));
+    logFull(st, '  first discard: ' + cardLabel(st.discard[0]), true);
   }
 
   function nextRound(st, rng) {
@@ -1198,7 +1199,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     });
     st.players.forEach(function (p, i) { p.score += hands[i].pts; });
     st.history = (st.history || []).concat([{ round: st.round, pts: hands.map(function (h) { return { id: h.id, pts: h.pts }; }), outId: outIdx === null ? null : st.players[outIdx].id }]);
-    hands.forEach(function (hd) { logFull(st, '  end of round, ' + hd.name + ' holds: ' + (hd.cards.map(cardLabel).join(' ') || '(nothing)') + ' = ' + hd.pts + ' pts (total ' + st.players.find(function (q) { return q.id === hd.id; }).score + ')'); });
+    hands.forEach(function (hd) { logFull(st, '  end of round, ' + hd.name + ' holds: ' + (hd.cards.map(cardLabel).join(' ') || '(nothing)') + ' = ' + hd.pts + ' pts (total ' + st.players.find(function (q) { return q.id === hd.id; }).score + ')', true); });
     if (outIdx !== null) log(st, st.players[outIdx].name + ' went out!');
     else log(st, 'Nobody could go out. The round ends and everyone scores their hand.');
     st.result = {
@@ -1213,7 +1214,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       const low = Math.min.apply(null, st.players.map(function (p) { return p.score; }));
       st.winnerIds = st.players.filter(function (p) { return p.score === low; }).map(function (p) { return p.id; });
     } else st.status = 'roundover';
-    if (st.status === 'gameover') logFull(st, '=== GAME OVER. Winner(s): ' + st.players.filter(function (q) { return st.winnerIds.indexOf(q.id) >= 0; }).map(function (q) { return q.name; }).join(', ') + '. Totals: ' + st.players.map(function (q) { return q.name + ' ' + q.score; }).join(', ') + ' ===');
+    if (st.status === 'gameover') logFull(st, '=== GAME OVER. Winner(s): ' + st.players.filter(function (q) { return st.winnerIds.indexOf(q.id) >= 0; }).map(function (q) { return q.name; }).join(', ') + '. Totals: ' + st.players.map(function (q) { return q.name + ' ' + q.score; }).join(', ') + ' ===', true);
   }
 
   /* You can take your discard back until the next player has drawn, someone has asked to buy it, or it was bought. */
@@ -1564,7 +1565,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         buyer: st.pending.buyer, queue: st.pending.queue.map(function (q) { return { id: q.id, resp: q.resp }; }),
         card: st.discard[st.discard.length - 1] || null
       } : null,
-      history: (st.history || []), log: st.log.slice(-6), youId: pid, hand: me ? me.hand : [],
+      history: (st.history || []), log: st.log.slice(-6), pub: st.pub || [], youId: pid, hand: me ? me.hand : [],
       players: st.players.map(function (p) {
         return {
           id: p.id, name: p.name, bot: p.bot, score: p.score, n: p.hand.length, down: p.down, buys: p.buys,
@@ -2118,6 +2119,27 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         this.gameStart = Date.now(); this.logArchived = false; this.lastLogSave = 0;
         this.seenKey = '';
         break;
+      case 'demo': {                                       // a ready-made table for trying "play cards on sets"
+        if (!isHost || this.game) return;
+        while (this.seats.length < 3) { const nm = pickBotName(this.seats.map(function (x) { return x.name; })); this.seats.push({ id: 'p' + (++this.seq), name: nm, bot: true, token: 'bot' + this.seq, conn: null, connected: true }); }
+        const g = E.newGame(this.seats.slice(0, 3).map(function (x) { return { id: x.id, name: x.name, bot: x.bot }; }));
+        const C = function (su, r) { return su === 'J' ? { id: 'JKd-0', r: 0, s: 'J' } : { id: su + r + '-0', r: r, s: su }; };
+        const me = g.players.find(function (q) { return q.id === msg.id || q.id === this.me; }, this) || g.players[0], others = g.players.filter(function (q) { return q !== me; });
+        g.players.forEach(function (q) { q.down = true; });
+        me.hand = [C('S', 4), C('S', 8), C('H', 13), C('H', 8), C('J'), C('D', 3), C('C', 2)];
+        const used = {}; g.players.forEach(function (q) { if (q !== me) q.hand = q.hand.slice(0, 5); });
+        g.melds = [
+          { id: 'm1', type: 'book', owner: me.id, rank: 8, cards: [C('D', 8), C('C', 8), C('S', 8).id ? { id: 'S8-1', r: 8, s: 'S' } : null] },
+          { id: 'm2', type: 'run', owner: me.id, suit: 'S', start: 5, cards: [C('S', 5), C('S', 6), C('S', 7)] },
+          { id: 'm3', type: 'book', owner: others[0].id, rank: 13, cards: [{ id: 'S13-1', r: 13, s: 'S' }, C('D', 13), C('C', 13)] },
+          { id: 'm4', type: 'run', owner: others[1].id, suit: 'H', start: 9, cards: [C('H', 9), C('H', 10), C('H', 11), C('H', 12)] }
+        ];
+        g.meldSeq = 4; g.turn = g.players.indexOf(me); g.phase = 'play'; g.playStart = me.hand.length; g.buyOpen = false;
+        g.log.push('Demo table: you are already down. Select a card, then tap a glowing set.');
+        this.graceRound = g.round; this.freezeUntil = 0;       // no look-at-your-cards wait on the demo table
+        this.game = g; this.gameStart = Date.now(); this.logArchived = false; this.lastLogSave = 0; this.seenKey = '';
+        break;
+      }
       case 'next':
         if (!isHost || !this.game) return;
         if (this.game.status === 'roundover') E.nextRound(this.game);
@@ -2450,6 +2472,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       lastScores = {}; prev.players.forEach(function (p) { lastScores[p.id] = p.score; });
     } else lastScores = {};
     V = v; freezeLocal = Date.now() + (v.freezeMs || 0);
+    try { guestAutoSave(); } catch (e) { /* the log must never break the game */ }
     try { chatUpdate(prev, v); } catch (e) { /* chat must never break the game */ }
     // a new chat message alone must not rebuild the table (it made the hand twitch)
     if (prev && prev.status === v.status && sigNoChat(prev) === sigNoChat(v)) { prev.chat = v.chat; V = prev; applyBubbles(); return; }
@@ -2644,9 +2667,26 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; document.body.append(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
+  /* Guests (and the host too, as a fallback) get the public record: everything that happened at the table, without hidden hands or stock draws. */
+  function pubLogText() {
+    if (!V || !V.pub || !V.pub.length) return '';
+    const head = ['Okie Rummy game log (what you could see at the table)', 'Saved: ' + new Date().toString(), 'Players: ' + V.players.map(function (x) { return x.name + (x.bot ? ' (bot)' : ''); }).join(', '), ''];
+    return head.concat(V.pub).join('\n');
+  }
+  let guestKey = '', guestLast = 0, guestDone = false;
+  function guestAutoSave() {
+    if (!V || !V.pub || !V.pub.length || V.hostId === V.youId) return;
+    const first = V.pub[0] + '|' + V.players.map(function (x) { return x.id; }).join(',');
+    if (first !== guestKey && V.pub.length < 12) { guestKey = first; guestDone = false; guestStart = Date.now(); }   // a new game began
+    const now = Date.now(), title = V.players.map(function (x) { return x.name; }).join(', ');
+    if (V.status === 'gameover') {
+      if (!guestDone) { guestDone = true; archiveLog({ t: guestStart || now, title: title, note: 'Finished (table view)', text: pubLogText() }); writeCur(null); }
+    } else if (now - guestLast > 2000) { guestLast = now; writeCur({ t: guestStart || now, title: title, note: 'Unfinished (table view)', text: pubLogText() }); }
+  }
+  let guestStart = 0;
   function showLog() {
     const old = document.getElementById('log-modal'); if (old) old.remove();
-    const live = net && net.logText ? net.logText() : '';
+    const live = net && net.logText ? net.logText() : pubLogText();
     const area = h('textarea', { class: 'logarea', readonly: 'readonly', rows: '12' });
     let curName = 'okie-rummy-log.txt';
     area.value = live || 'No game in progress. Pick a saved game below.';
@@ -2661,7 +2701,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     }) : [h('div', { class: 'muted' }, 'Finished games are saved here automatically.')];
     const box = h('div', { class: 'modal logmodal' },
       h('h2', null, 'Game log'),
-      h('div', { class: 'muted', style: 'font-size:15px;margin-bottom:6px' }, 'Every move of the game, saved automatically on this device when each game ends. Copy it and paste it anywhere.'),
+      h('div', { class: 'muted', style: 'font-size:15px;margin-bottom:6px' }, (net && net.logText ? 'Every move of the game, including dealt hands' : 'Everything that happened at the table (hidden hands are not included)') + ', saved automatically on this device. Copy it and paste it anywhere.'),
       area,
       h('div', { class: 'row', style: 'margin:8px 0;flex-wrap:wrap' },
         h('button', { class: 'orange small', onclick: function () { copyText(area.value, function (ok) { if (!ok) { area.select(); } say(ok ? 'Copied!' : 'Select the text and copy it'); }); } }, 'Copy log'),
@@ -3022,6 +3062,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         } }, 'Join room')),
       h('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap' },
         h('button', { class: 'ghost small', onclick: function () { Sound.unlock(); const n = needName(); if (!n) return; net = new Host(n, false); net.changed(); } }, 'Practice vs computer'),
+        h('button', { class: 'ghost small', onclick: function () { Sound.unlock(); const n = needName(); if (!n) return; net = new Host(n, false); net.send({ t: 'demo', id: net.me }); } }, 'Try playing on sets (demo)'),
         h('button', { class: 'ghost small', onclick: function () { modal = 'rules'; render(); } }, 'How to play'),
         bigBtn(), soundBtn()));
   }
@@ -3058,7 +3099,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       h('ul', { class: 'plist' }, items),
       h('div', { class: 'muted', style: 'font-size:16px' }, 'This many players will use ' + V.decks + ' decks (with jokers).'),
       isHost && V.players.length < E.RULES.maxPlayers ? h('button', { class: 'ghost', onclick: function () { net.send({ t: 'addBot' }); } }, '+ Add a computer player') : null,
-      isHost ? h('button', { class: 'ghost small', onclick: function () { showLog(); } }, 'Game logs') : null,
+      h('button', { class: 'ghost small', onclick: function () { showLog(); } }, 'Game logs'),
       V.players.some(function (p) { return p.bot; }) ? h('div', { class: 'diff' },
         h('span', { class: 'muted' }, 'Computer skill: '),
         ['easy', 'normal', 'hard', 'expert'].map(function (l) {
@@ -3138,7 +3179,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       V.hostId === V.youId && V.players.some(function (p) { return p.bot; }) ? h('button', { class: (V.paused ? 'orange' : 'ghost') + ' small', onclick: function () { net.send({ t: 'pause', on: !V.paused }); } }, V.paused ? 'Resume' : 'Pause') : null,
       bigBtn(),
       soundBtn(),
-      V.hostId === V.youId ? h('button', { class: 'ghost small', onclick: function () { showLog(); } }, 'Log') : null,
+      h('button', { class: 'ghost small', onclick: function () { showLog(); } }, 'Log'),
       h('button', { class: 'ghost small', onclick: function () { showScores(); } }, 'Scores'),
       h('button', { class: 'ghost small', onclick: function () { modal = 'rules'; render(); } }, 'Rules'),
       h('button', { class: 'ghost small', onclick: function () { askConfirm(V && V.hostId === V.youId ? 'Leave this game? It ends for everyone.' : 'Leave this game?', 'Leave', leaveRoom); } }, 'Leave'));
@@ -4055,4 +4096,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796026198 -->
+<!-- build 1796026662 -->

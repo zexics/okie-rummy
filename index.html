@@ -619,6 +619,10 @@ button.blue{background:#2f7fd6;color:#fff;box-shadow:0 5px 0 #1c4f8c,0 7px 8px r
 .logmodal{max-width:min(560px,94vw)}.logarea{width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.35;background:#0d0a18;color:#d9d4ee;border:2px solid #3a2f5c;border-radius:8px;padding:8px;resize:vertical}
 .loglist{max-height:26vh;overflow:auto}.logrow{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px solid rgba(255,255,255,.1)}
 
+.mset.target{cursor:pointer;pointer-events:auto!important;outline:2px solid var(--gold);outline-offset:2px;border-radius:5px;background:rgba(255,209,102,.22);animation:wiggle .5s ease-in-out infinite;position:relative;z-index:8}
+.mset.target::after{content:'';position:absolute;inset:-8px}
+.seat .msets{pointer-events:none}
+
 </style>
 </head>
 <body>
@@ -3134,7 +3138,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const ms = V.melds.filter(function (m) { return m.owner === pid; });
     if (!ms.length) return null;
     return h('div', { class: 'msets' }, ms.map(function (m) {
-      return h('div', { class: 'mset ' + m.type }, m.cards.map(function (c, i) {
+      return h('div', { class: 'mset ' + m.type, dataset: { meld: m.id }, onclick: function (e) { tapSet(m, e); } }, m.cards.map(function (c, i) {
         const jk = E.isJoker(c);
         const sym = { H: '♥', D: '♦', S: '♠', C: '♣' }[c.s] || '';
         const rk = jk ? '★' : E.rankLabel(m.type === 'run' || m.rank ? E.meldRankAt(m, i) : c.r);
@@ -3297,6 +3301,15 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     act({ type: 'layoffMany', ids: cards.map(function (c) { return c.id; }), meldId: m.id, end: end });
   }
 
+  /* Tap a glowing set (on the table, or the small sets by each player's seat) to play the selected cards onto it. */
+  function tapSet(m, e) {
+    if (e.target.closest && e.target.closest('.ends')) return;
+    if (!e.currentTarget.classList.contains('target')) return;
+    e.stopPropagation();
+    const cards = selCards(), opts = layEnds(m, cards);
+    if (opts.length === 1) layAct(m, opts[0], cards);
+    else if (opts.length > 1) { const r = e.currentTarget.getBoundingClientRect(); layAct(m, (e.clientX - r.left) < r.width / 2 ? 'low' : 'high', cards); }
+  }
   function meldEl(m) {
     return h('div', { class: 'meld ' + m.type, dataset: { meld: m.id }, onclick: function (e) {
       if (e.target.closest && e.target.closest('.ends')) return;
@@ -3512,7 +3525,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     gameUI.grp.textContent = inG ? 'Ungroup' : 'Group';
     gameUI.grp.disabled = !(inG || sel.length >= 2);
     const many = canPlay && gameUI.down && sel.length >= 1 ? sel : null;
-    document.querySelectorAll('.meld').forEach(function (el) {
+    document.querySelectorAll('.meld, .mset').forEach(function (el) {
       const m = V.melds.find(function (x) { return x.id === el.dataset.meld; });
       const opts = many && m ? layEnds(m, many) : [];
       el.classList.toggle('target', opts.length > 0);
@@ -4096,4 +4109,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796026662 -->
+<!-- build 1796026838 -->

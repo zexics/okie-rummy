@@ -2872,7 +2872,11 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     if (V.phase === 'draw') {
       if (V.lockMs > 0) return stop();                // the buy window is still open; we re-check when it closes
       const top = V.discard[V.discard.length - 1];
-      const useTop = top && !V.discardDead && (E.isJoker(top) || V.melds.some(function (m) { return E.layoffOptions(m, top).length > 0; }));
+      // Auto only takes the discard when it plays on a set right away, or when it is one away from playing on a set
+      // and a card already in my hand fills that gap (so the two of them go down together).
+      const useTop = !!top && !V.discardDead && (E.isJoker(top) || V.melds.some(function (m) {
+        return E.layoffOptions(m, top).length > 0 || V.hand.some(function (hc) { return !E.isJoker(hc) && !!E.layoffPlan(m, [top, hc]); });
+      }));
       pick = { type: 'draw', from: useTop ? 'discard' : 'stock' };
     } else if (V.phase === 'play') {
       if (V.hand.length === 2 && E.goOutPlan(V.melds, V.hand)) pick = { type: 'goOut' };
@@ -4240,4 +4244,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796096833 -->
+<!-- build 1796100619 -->

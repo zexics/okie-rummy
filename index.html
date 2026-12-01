@@ -1731,11 +1731,11 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
   /* How many of this exact card could still turn up? (0 means: stop waiting for it) */
   function unseen(ctx, r, s) { return Math.max(0, ctx.copies - (ctx.seen[r + s] || 0)); }
   function makeCtx(st, me) { return st && me ? { copies: copiesOf(st), seen: seenMap(st, me) } : null; }
-  function outFactor(n) { return n <= 0 ? 0.05 : n === 1 ? 0.45 : n === 2 ? 0.8 : 1; }
+  function outFactor(n) { return n <= 0 ? 0.07 : n === 1 ? 0.45 : n === 2 ? 0.8 : 1; }
 
   /* Rough "how close is this hand to the contract" score, used to decide what to keep or discard. */
   function potential(hand, contract, ctx) {
-    const bw = contract.b > 0 ? 1 : 0.3, rw = contract.r > 0 ? 1 : 0.3;
+    const bw = contract.b > 0 ? 1 : 0.21, rw = contract.r > 0 ? 1 : 0.21;
     let score = 0;
     const nats = hand.filter(function (c) { return !E.isJoker(c); });
     score += (hand.length - nats.length) * 5;
@@ -1744,7 +1744,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     Object.keys(by).forEach(function (r) {
       const n = by[r]; let f = 1;
       if (ctx && n < 3) { let left = 0; E.SUITS.forEach(function (su) { left += unseen(ctx, +r, su); }); f = outFactor(Math.min(2, left)); }   // a pair is worth less when the rank is nearly all gone
-      score += bw * (n >= 3 ? 7 : n === 2 ? 3 * f : 0);
+      score += bw * (n >= 3 ? 7 : n === 2 ? 2.96 * f : 0);
     });
     E.SUITS.forEach(function (s) {
       const have = {};
@@ -1768,7 +1768,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
   const LEVELS = {
     easy:   { takeMin: 3,   blunder: 0.6, buyMin: 1e9, buyProb: 0, downProb: 0.5 },
     normal: { takeMin: 1,   blunder: 0.15, buyMin: 3,  buyProb: 0.35, downProb: 0.85 },
-    hard:   { keepFits: true, memory: true, feed: true, takeMin: 1, blunder: 0, buyMin: 2, buyProb: 0.9, downProb: 1 },
+    hard:   { keepFits: true, memory: true, feed: true, takeMin: 1, blunder: 0, buyMin: 1.65, buyProb: 0.92, downProb: 1 },
     // expert: everything hard does, plus it plans for the cards that would let it go down, and spends its buys carefully
     expert: { keepFits: true, memory: true, feed: true, look: true, smartBuy: true, takeMin: 1.5, blunder: 0, buyMin: 1.5, buyProb: 1, downProb: 1 }
   };
@@ -1866,13 +1866,13 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     pool.forEach(function (c) {
       let score;
       if (me.down) {
-        score = fitValue(c, melds || []) * 100 - E.cardPoints(c);
+        score = fitValue(c, melds || []) * 100 - E.cardPoints(c) * 0.55;
         if (opp) score += feeds(c, opp, st) * 40;                        // don't hand the next player a card they can use
       } else {
         const rest = hand.filter(function (x) { return x !== c; });
         score = -potential(rest, contract, ctx) * 100 - E.cardPoints(c);
         if (keepFits) score += fitValue(c, melds || []) * 100000;        // hard bots hold cards that other players' sets could take
-        if (opp) score += feeds(c, opp, st) * 60;
+        if (opp) score += feeds(c, opp, st) * 78;
         if (near) score -= outsToGo(rest, contract, ctx) * 120;            // keep the hand that has the most ways to finish
       }
       if (score < bestScore) { bestScore = score; best = c; }
@@ -4189,4 +4189,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796094759 -->
+<!-- build 1796096218 -->

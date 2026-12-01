@@ -351,6 +351,7 @@ td b{color:var(--gold);font-size:26px;font-weight:400}
 .contract b{font-size:30px;text-transform:uppercase;text-shadow:0 3px 0 #000a}
 .contract .dn{font-size:16px}
 .hand .card{touch-action:none}
+.slot .cards .card{touch-action:none}
 .hand .card.dragging{opacity:.22;transition:none}
 .dragghost{position:fixed;z-index:200;pointer-events:none;will-change:transform;filter:drop-shadow(0 12px 10px rgba(0,0,0,.55))}
 .dragghost .card{animation:none}.dragghost .card .face{animation:none}
@@ -986,9 +987,33 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     return null;
   }
 
+  /* If the cards are already in a valid run order (jokers standing in where the player put them), keep that order.
+     This is how a player chooses which gap or which end a joker fills. null when the order doesn't work. */
+  function layoutRunOrdered(cards) {
+    const n = cards ? cards.length : 0;
+    if (n < RULES.runMin) return null;
+    const nat = cards.filter(function (c) { return !isJoker(c); });
+    if (!nat.length) return null;
+    const suit = nat[0].s;
+    if (nat.some(function (c) { return c.s !== suit; })) return null;
+    const aces = nat.filter(function (c) { return c.r === 1; }).length;
+    if (aces > 1) return null;
+    const tries = aces ? [1, 14] : [0];
+    for (const aceVal of tries) {
+      let s = null, good = true;
+      for (let k = 0; k < n && good; k++) {
+        const c = cards[k]; if (isJoker(c)) continue;
+        const pos = c.r === 1 ? aceVal : c.r, st0 = pos - k;
+        if (s === null) s = st0; else if (s !== st0) good = false;
+      }
+      if (good && s >= 1 && s + n - 1 <= 14) return { suit: suit, start: s, cards: cards.slice() };
+    }
+    return null;
+  }
+
   function validateGroup(type, cards) {
     if (type === 'book') { const b = checkBook(cards); return b ? { type: 'book', rank: b.rank, cards: cards.slice() } : null; }
-    const r = layoutRun(cards);
+    const r = layoutRunOrdered(cards) || layoutRun(cards);
     return r ? { type: 'run', suit: r.suit, start: r.start, cards: r.cards } : null;
   }
 
@@ -1624,7 +1649,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     SUITS: SUITS, SUIT_SYMBOL: SUIT_SYMBOL, RULES: RULES,
     isJoker: isJoker, rankLabel: rankLabel, cardLabel: cardLabel, cardPoints: cardPoints, contractText: contractText,
     makeDeck: makeDeck, shuffle: shuffle, planDown: planDown,
-    checkBook: checkBook, layoutRun: layoutRun, validateGroup: validateGroup,
+    checkBook: checkBook, layoutRun: layoutRun, layoutRunOrdered: layoutRunOrdered, validateGroup: validateGroup,
     isTopDead: isTopDead, layoffOptions: layoffOptions, layoffPlan: layoffPlan, goOutPlan: goOutPlan, layAllPlan: layAllPlan, canLayoff: canLayoff, meldRankAt: meldRankAt,
     newGame: newGame, nextRound: nextRound, apply: apply, cancelBuy: cancelBuy, view: view, rulesSummary: rulesSummary,
     contractFor: contractFor
@@ -3458,23 +3483,38 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     render();
   }
   /* Drop a hand card into a specific slot (used when you drag it there). */
-  function builderAssign(id, i) {
+  function builderAssign(id, i, pos) {
     const types = contractTypes(), card = V.hand.find(function (c) { return c.id === id; });
     if (!card || i < 0 || i >= types.length) return;
     const gi = bgroups.findIndex(function (g) { return g.indexOf(id) >= 0; });
-    if (gi === i) return;
+    if (gi === i && pos === undefined) return;
     if (gi >= 0) bgroups[gi] = bgroups[gi].filter(function (x) { return x !== id; });
     if (!slotAccepts(i, card, types)) { toast(types[i] === 'book' ? 'That book is a different rank.' : "That card doesn't fit this run."); render(); return; }
-    bgroups[i].push(id); bgroups[i] = sortGroup(types[i], bgroups[i]); bactive = i; Sound.select(bgroups[i].length); render();
+    // dropping at a spot in the row is how you choose where a joker stands (which gap, or which end of a run)
+    const at = pos === undefined ? bgroups[i].length : Math.max(0, Math.min(pos, bgroups[i].length));
+    bgroups[i].splice(at, 0, id); bgroups[i] = sortGroup(types[i], bgroups[i]); bactive = i; Sound.select(bgroups[i].length); render();
+  }
+  /* Which place in this set's row is a card being dropped at? (counts the cards whose middle is left of the finger) */
+  function slotDropPos(slotEl, x, dragId) {
+    let n = 0;
+    Array.prototype.forEach.call(slotEl.querySelectorAll('.cards .card'), function (c) {
+      if (c.dataset.oid === dragId) return;
+      const r = c.getBoundingClientRect(); if (r.left + r.width / 2 < x) n++;
+    });
+    return n;
   }
   function sortGroup(type, ids) {
     const cards = groupCards(ids);
     const nat = cards.filter(function (c) { return !E.isJoker(c); }), jk = cards.filter(E.isJoker);
     if (type === 'run') {
-      const lay = nat.length && cards.length >= 4 ? E.validateGroup('run', cards) : null;
+      const lay = nat.length && cards.length >= 4 ? E.validateGroup('run', cards) : null;   // keeps the order you set when it works
       if (lay) return lay.cards.map(function (c) { return c.id; });
+      // not a finished run yet: keep the natural cards in rank order, but leave each joker where you put it
       nat.sort(function (x, y) { return x.r - y.r; });
-    } else nat.sort(function (x, y) { return SUIT_ORDER[x.s] - SUIT_ORDER[y.s]; });
+      let ni = 0;
+      return cards.map(function (c) { return E.isJoker(c) ? c : nat[ni++]; }).map(function (c) { return c.id; });
+    }
+    nat.sort(function (x, y) { return SUIT_ORDER[x.s] - SUIT_ORDER[y.s]; });
     return nat.concat(jk).map(function (c) { return c.id; });
   }
   function groupCards(ids) { return ids.map(function (id) { return V.hand.find(function (c) { return c.id === id; }); }).filter(Boolean); }
@@ -3489,7 +3529,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       return h('div', { class: 'slot' + (i === bactive ? ' active' : '') + (okg ? ' ok' : ''), dataset: { slot: String(i) }, onclick: function () { bactive = i; render(); } },
         h('div', { class: 'slbl' }, label, okg ? h('b', null, ' ✓') : null),
         h('div', { class: 'cards' }, cards.length ? cards.map(function (c) {
-          return cardEl(c, { sm: true, oid: true, onclick: function (e) { e.stopPropagation(); builderToggle(c.id); } });
+          return cardEl(c, { sm: true, oid: true, onclick: function (e) { e.stopPropagation(); if (suppressClick) return; builderToggle(c.id); } });
         }) : h('span', { class: 'ph' }, i === bactive ? 'tap or drag cards here' : 'tap or drag cards here')));
     });
     return h('div', { class: 'builder panel' },
@@ -4042,6 +4082,10 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
   function setupDrag() {
     let d = null;
     document.addEventListener('pointerdown', function (e) {
+      if (building) {   // cards already in a set can be dragged too: to another spot, another set, or back to the hand
+        const sc = e.target.closest && e.target.closest('.slot .card');
+        if (sc && sc.dataset.oid) { d = { card: sc, mem: [sc], id: sc.dataset.oid, x: e.clientX, y: e.clientY, on: false, pid: e.pointerId, build: true, fromSlot: true }; return; }
+      }
       const card = e.target.closest && e.target.closest('.hand .card');
       if (!card) return;
       if (building) { d = { card: card, mem: [card], id: card.dataset.id, x: e.clientX, y: e.clientY, on: false, pid: e.pointerId, build: true }; return; }
@@ -4076,7 +4120,9 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         document.querySelectorAll('.slot.drop').forEach(function (x) { x.classList.remove('drop'); });
         const slotEl = document.elementsFromPoint(e.clientX, e.clientY).map(function (el) { return el.closest && el.closest('.slot'); }).filter(Boolean)[0];
         suppressClick = true; setTimeout(function () { suppressClick = false; }, 150);
-        if (slotEl) builderAssign(was.id, parseInt(slotEl.dataset.slot, 10)); else render();
+        if (slotEl) builderAssign(was.id, parseInt(slotEl.dataset.slot, 10), slotDropPos(slotEl, e.clientX, was.id));
+        else if (was.fromSlot) { bgroups = bgroups.map(function (g) { return g.filter(function (x) { return x !== was.id; }); }); Sound.deselect(); render(); }
+        else render();
         return;
       }
       // dropped on the discard pile: discard that card
@@ -4189,4 +4235,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796096218 -->
+<!-- build 1796096681 -->

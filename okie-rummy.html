@@ -1826,7 +1826,8 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       }
     }
     const ctx = cfg(level).memory ? makeCtx(st, me) : null;
-    const keep = pickDiscard({ hand: withTop, down: false }, contract, null, { ctx: ctx });
+    // judge it with the same rules the bot will really discard by, so it never picks a card up and then throws that same card back
+    const cf0 = cfg(level), keep = pickDiscard(Object.assign({}, me, { hand: withTop }), contract, st.melds, { keepFits: !!cf0.keepFits, ctx: ctx, st: st, feed: !!cf0.feed, look: !!cf0.look });
     if (keep === top && cfg(level).takeMin >= 0.4) return false;   // taking it only to throw it back changes nothing
     const after = withTop.filter(function (c) { return c !== keep; });
     const need = strict ? Math.max(cfg(level).takeMin, cfg(level).memory ? 3 : 0) : cfg(level).takeMin;   // answering someone's buy: only take it if it really fits my sets
@@ -1956,7 +1957,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const contract = E.RULES.contracts[(st.round || 1) - 1];
     const ctx = c.memory ? makeCtx(st, me) : null;
     const withTop = me.hand.concat([top]);
-    const keep = pickDiscard({ hand: withTop, down: false }, contract, null, { ctx: ctx });
+    const keep = pickDiscard(Object.assign({}, me, { hand: withTop }), contract, st.melds, { keepFits: !!c.keepFits, ctx: ctx, st: st, feed: !!c.feed, look: !!c.look });
     const after = withTop.filter(function (x) { return x !== keep; });
     // a card that lets me go down right away is always worth a buy
     if (keep === top && !E.isJoker(top)) return false;     // I would only throw this card straight back: not worth a buy
@@ -4244,4 +4245,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796100619 -->
+<!-- build 1796167555 -->

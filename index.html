@@ -2851,16 +2851,31 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 
   /* Auto-play: on your turn, once you are down, the game draws, plays cards that fit sets, goes out if it can, and discards for you. */
   let autoTimer = null;
-  function autoFit(c, melds) {                 // how likely a card is to play on a set later (higher = keep)
+  /* How close is this card to being playable on a set? Higher = keep. Two cards of the same points are told apart by this:
+     plays now = 3, one card away = 1.5 (less if the card it needs is already gone), two away = 0.5,
+     and a card whose missing piece is also in my hand gets a bonus (the two will play together). */
+  function autoFit(c, melds, hand) {
     if (E.isJoker(c)) return 100;
+    const seen = function (r, su) {                       // copies of this exact card already on the table or in my hand
+      let n = 0;
+      melds.forEach(function (m) { m.cards.forEach(function (x) { if (!E.isJoker(x) && x.s === su && x.r === r) n++; }); });
+      (hand || []).forEach(function (x) { if (!E.isJoker(x) && x.s === su && x.r === r) n++; });
+      return n;
+    };
+    const live = function (r, su) { return seen(r === 14 ? 1 : r, su) >= 2 ? 0.2 : 1; };   // two decks: both copies gone means it can't come
     let v = 0;
     melds.forEach(function (m) {
-      if (m.type === 'book') { if (m.rank === c.r) v += 3; }
-      else if (m.suit === c.s) {
-        const end = m.start + m.cards.length - 1, r = c.r === 1 ? (end >= 12 ? 14 : 1) : c.r;
-        if (r === m.start - 1 || r === end + 1) v += 3; else if (r === m.start - 2 || r === end + 2) v += 1;
-      }
+      if (m.type === 'book') { if (m.rank === c.r) v += 3; return; }
+      if (m.suit !== c.s) return;
+      const end = m.start + m.cards.length - 1, r = c.r === 1 ? (end >= 12 ? 14 : 1) : c.r;
+      if (r === m.start - 1 || r === end + 1) v += 3;
+      else if (r === m.start - 2) v += 1.5 * live(m.start - 1, m.suit);
+      else if (r === end + 2) v += 1.5 * live(end + 1, m.suit);
+      else if (r === m.start - 3 || r === end + 3) v += 0.5;
     });
+    if (v < 3 && hand) {                                   // the card that would link this one to a set is in my hand
+      melds.forEach(function (m) { if (m.type === 'run' && m.suit === c.s && hand.some(function (h) { return h !== c && !E.isJoker(h) && E.layoffPlan(m, [c, h]); })) v += 2; });
+    }
     return v;
   }
   let autoRetry = 0;
@@ -2893,7 +2908,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       if (!pick && V.hand.length >= 2) {       // nothing plays: throw the card least likely to ever fit
         let pool = V.hand.filter(function (c) { return !E.isJoker(c); }); if (!pool.length) pool = V.hand;
         let best = null, bs = Infinity;
-        pool.forEach(function (c) { const sc = autoFit(c, V.melds) * 100 - E.cardPoints(c); if (sc < bs) { bs = sc; best = c; } });
+        pool.forEach(function (c) { const sc = autoFit(c, V.melds, V.hand) * 100 - E.cardPoints(c); if (sc < bs) { bs = sc; best = c; } });
         pick = { type: 'discard', id: best.id };
       } else if (!pick && V.hand.length === 1) pick = { type: 'end' };
     }
@@ -4245,4 +4260,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796167555 -->
+<!-- build 1796167817 -->

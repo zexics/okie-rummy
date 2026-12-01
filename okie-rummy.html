@@ -2129,7 +2129,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         if (!this.game) return;
         if (Date.now() < (this.freezeUntil || 0)) { this.err(pid, 'Take a moment to look at your cards first.'); return; }
         const a = msg.a || {};
-        if (a.type === 'draw' && this.lockLeft() > 0) { this.err(pid, 'Hold on a second, someone may buy that card first.'); return; }
+        if (a.type === 'draw' && a.from !== 'discard' && this.lockLeft() > 0) { this.err(pid, 'Hold on a second, someone may buy that card first.'); return; }
         const r = E.apply(this.game, pid, a);
         if (!r.ok) this.err(pid, r.error);
         else if (a.type === 'undoDiscard' || a.type === 'undoLay') this.pushChat(pid, 'Whoopsie daisy!', true);
@@ -3248,6 +3248,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const myTurn = V.status === 'playing' && V.turn === myIdx && !V.pending;
     const locked = V.lockMs > 0;
     const canDraw = myTurn && V.phase === 'draw' && !locked;
+    const canTakeDisc = myTurn && V.phase === 'draw' && !V.discardDead;   // the player whose turn it is may take the discard any time, even during the buy window
     const canPlay = myTurn && V.phase === 'play';
     const cur = V.players[V.turn];
     const canBuy = V.status === 'playing' && V.buyOpen && V.phase === 'draw' && !V.pending && V.turn !== myIdx &&
@@ -3276,10 +3277,10 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const stockEl = h('div', { class: 'pile stock' + (canDraw ? ' can' : '') + (myTurn && V.phase === 'draw' && locked ? ' wait' : ''),
       onclick: canDraw ? function () { act({ type: 'draw', from: 'stock' }); } : (myTurn && V.phase === 'draw' ? function () { toast(buyWindowText()); } : null) },
       h('div', { class: 'stackwrap' }, V.stockCount ? h('div', { class: 'back' }) : h('div', { class: 'empty' })), h('span', null, 'Deck ' + V.stockCount));
-    const discEl = h('div', { class: 'pile disc' + (V.discardDead ? ' dead' : '') + (canDraw && top && !V.discardDead ? ' can' : '') + (myTurn && V.phase === 'draw' && locked ? ' wait' : ''),
+    const discEl = h('div', { class: 'pile disc' + (V.discardDead ? ' dead' : '') + (canTakeDisc && top ? ' can' : ''),
       onclick: function () {
         if (canDraw && top && V.discardDead) { toast('That card is dead (it was under a bought card). Draw from the deck.'); return; }
-        if (canDraw && top) { act({ type: 'draw', from: 'discard' }); return; }
+        if (canTakeDisc && top) { act({ type: 'draw', from: 'discard' }); return; }
         if (canPlay && !building) {
           const sel = V.hand.filter(function (c) { return selected.has(c.id); });
           if (V.hand.length <= 1) toast('Your last card has to be played on a set.');
@@ -3302,7 +3303,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     else if (V.status !== 'playing') msg = 'Round over';
     else if (V.paused) msg = 'PAUSED: the computer players are waiting' + (V.hostId === V.youId ? '. Press Resume when ready.' : '.');
     else if (V.pending) msg = 'PAUSED: ' + (V.players.find(function (p) { return p.id === V.pending.buyer; }) || {}).name + ' wants to buy';
-    else if (myTurn && V.phase === 'draw') msg = locked ? buyWindowText() : (V.discardDead ? 'YOUR TURN: draw from the deck (the discard is dead)' : 'YOUR TURN: draw a card');
+    else if (myTurn && V.phase === 'draw') msg = locked ? buyWindowText() + (V.discardDead ? '' : ' Or tap the discard to take it now.') : (V.discardDead ? 'YOUR TURN: draw from the deck (the discard is dead)' : 'YOUR TURN: draw a card');
     else if (canPlay) msg = building ? 'Build your sets below' : (me.down ? 'Add cards to sets, then discard' : 'Go down, or just discard');
     else msg = locked ? buyWindowText() : cur.name + (cur.bot ? ' is thinking…' : "'s turn");
     const banner = h('div', { class: 'banner' + (myTurn ? ' you' : '') + (ev && ev.myTurnStart ? ' pop' : '') + (buyBtn ? ' withbuy' : '') }, h('span', null, msg), buyBtn);
@@ -3526,14 +3527,14 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     const curId = V.players[V.turn].id;
     const rows = pd.queue.map(function (q) {
       const p = V.players.find(function (x) { return x.id === q.id; }) || {};
-      const st = q.resp === 'approve' ? h('b', { class: 'okc' }, '✓ approved') : q.resp === 'take' ? h('b', { class: 'wantc' }, 'wants it instead') : h('span', { class: 'muted' }, 'deciding…');
+      const st = q.resp === 'approve' ? h('b', { class: 'okc' }, '✓ approved') : q.resp === 'take' ? h('b', { class: 'wantc' }, q.id === curId ? 'takes it' : 'buys it instead') : h('span', { class: 'muted' }, 'deciding…');
       return h('li', null, h('span', { class: 'grow' }, p.name + (p.id === V.youId ? ' (you)' : '') + (q.id === curId ? ' · their turn' : '')), st);
     });
     const buttons = [];
     if (mine && mine.resp === 'pending') {
       buttons.push(h('button', { class: 'green', onclick: function () { act({ type: 'respond', choice: 'approve' }); } }, 'Approve'));
       const myP = V.players.find(function (p) { return p.id === V.youId; }) || {};
-      if (mine.id === curId || (!myP.down && myP.buys < V.maxBuys)) buttons.push(h('button', { class: 'orange', onclick: function () { act({ type: 'respond', choice: 'take' }); } }, mine.id === curId ? 'Take it (free draw)' : 'Take it instead'));
+      if (mine.id === curId || (!myP.down && myP.buys < V.maxBuys)) buttons.push(h('button', { class: 'orange', onclick: function () { act({ type: 'respond', choice: 'take' }); } }, mine.id === curId ? 'Take it (free draw)' : 'Buy it instead'));
     } else if (mine) buttons.push(h('div', { class: 'center muted' }, 'Waiting for the others…'));
     if (pd.buyer === V.youId) buttons.push(h('button', { class: 'ghost', onclick: function () { act({ type: 'cancelBuy' }); } }, 'Cancel my buy'));
     if (isHost && pd.buyer !== V.youId) buttons.push(h('button', { class: 'ghost small', onclick: function () { net.send({ t: 'forceCancel' }); } }, 'Cancel this buy (host)'));
@@ -4188,4 +4189,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796082150 -->
+<!-- build 1796094759 -->

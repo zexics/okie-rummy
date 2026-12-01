@@ -1044,7 +1044,12 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         const c = rest[ri];
         if (isJoker(c)) continue;
         for (let gi = 0; gi < built.length; gi++) {
-          const v = validateGroup(built[gi].type, built[gi].cards.concat([c]));
+          let v = null;
+          if (built[gi].type === 'run') {   // add on either end first, so a joker the player placed stays where they put it
+            const lo = layoutRunOrdered(built[gi].cards.concat([c])) || layoutRunOrdered([c].concat(built[gi].cards));
+            if (lo) v = { type: 'run', suit: lo.suit, start: lo.start, cards: lo.cards };
+          }
+          if (!v) v = validateGroup(built[gi].type, built[gi].cards.concat([c]));
           if (v) { built[gi] = v; rest.splice(ri, 1); added.push({ gi: gi, card: c }); changed = true; break; }
         }
       }
@@ -4235,4 +4240,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796096681 -->
+<!-- build 1796096833 -->

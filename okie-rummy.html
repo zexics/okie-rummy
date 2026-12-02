@@ -1789,7 +1789,10 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         }
         bestWin = Math.max(bestWin, p === 4 ? 9 : (p === 3 ? 5 : p === 2 ? 1.5 : 0) * (p < 4 ? miss : 1));
       }
-      score += rw * bestWin;
+      // three in a row with BOTH ends still open can be finished by two different cards: worth more than a run with a gap
+      let open = 0;
+      for (let a = 2; a <= 11; a++) if (have[a] && have[a + 1] && have[a + 2] && !(have[a - 1] && have[a + 3])) open = 4;
+      score += rw * (bestWin + open);
     });
     return score;
   }
@@ -4260,4 +4263,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796167817 -->
+<!-- build 1796169800 -->

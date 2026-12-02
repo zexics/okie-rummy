@@ -644,6 +644,11 @@ body.calm .modal,body.calm .overlay.late .modal{animation:fadein .25s both!impor
 body.calm .overlay.late,body.calm .overlay.late .modal{animation-delay:0s!important}
 body.calm .pilebubble{animation:none}
 
+/* the banner keeps the same height whether or not the Buy button is showing, so nothing jumps */
+.banner{min-height:62px;display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:nowrap}
+.banner.withbuy{flex-wrap:wrap}
+@media (max-width:430px){.banner{min-height:56px}}
+
 </style>
 </head>
 <body>
@@ -2162,7 +2167,14 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       case 'act': {
         if (!this.game) return;
         if (Date.now() < (this.freezeUntil || 0)) { this.err(pid, 'Take a moment to look at your cards first.'); return; }
-        const a = msg.a || {};
+        let a = msg.a || {};
+        if (a.type === 'auto') {            // auto-play: the move the expert computer player would make for this seat
+          const gp = this.game.players.find(function (x) { return x.id === pid; });
+          if (!gp || !gp.down || this.game.players[this.game.turn].id !== pid) return;
+          if (this.game.phase === 'draw' && this.lockLeft() > 0) return;
+          a = Bots.move(this.game, pid, 'expert');
+          if (!a) return;
+        }
         if (a.type === 'draw' && a.from !== 'discard' && this.lockLeft() > 0) { this.err(pid, 'Hold on a second, someone may buy that card first.'); return; }
         const r = E.apply(this.game, pid, a);
         if (!r.ok) this.err(pid, r.error);
@@ -2229,6 +2241,10 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         this.pushChat(pid, txt, !!msg.q);
         break;
       }
+      case 'buywin':
+        if (!isHost || [0, 1500, 3000].indexOf(msg.v) < 0) return;
+        this.buyMs = msg.v; this.seenKey = '';
+        break;
       case 'speed':
         if (!isHost || [1, 2, 3, 5].indexOf(msg.v) < 0) return;
         this.speed = msg.v;
@@ -2279,7 +2295,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
         players: this.seats.map(function (s) { return { id: s.id, name: s.name, bot: s.bot, connected: s.connected }; })
       };
     }
-    v.code = this.code; v.hostId = this.me; v.online = this.online; v.level = this.level || 'normal'; v.paused = !!this.paused; v.speed = this.speed || 1; v.chat = this.chat || []; v.freezeMs = Math.max(0, (this.freezeUntil || 0) - Date.now());
+    v.code = this.code; v.hostId = this.me; v.online = this.online; v.level = this.level || 'normal'; v.paused = !!this.paused; v.speed = this.speed || 1; v.buyMs = this.buyMs || 0; v.chat = this.chat || []; v.freezeMs = Math.max(0, (this.freezeUntil || 0) - Date.now());
     return v;
   };
   /* After each discard, the stock is locked for a moment so other players can press Buy. */
@@ -2294,7 +2310,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       const anyBuyer = g.players.some(function (p, i) { return i !== g.turn && i !== g.lastDiscarder && !p.down && p.buys < E.RULES.maxBuys; });
       const hasBots = g.players.some(function (p) { return p.bot; });
       // with computers in the game, humans get a longer window before any computer buys
-      if (anyBuyer) lock = hasBots ? Math.max(1500, Math.max(E.RULES.buyWindowMs, 6000) / (this.speed || 1)) : E.RULES.buyWindowMs;
+      if (anyBuyer) lock = this.buyMs ? this.buyMs : (hasBots ? Math.max(1500, Math.max(E.RULES.buyWindowMs, 6000) / (this.speed || 1)) : E.RULES.buyWindowMs);
     }
     // start of a round: give everyone a few moments to look at their cards before any computer acts
     if (g.status === 'playing' && this.graceRound !== g.round) {
@@ -2402,7 +2418,10 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       if (g.pending.queue.some(function (q) { const p = g.players.find(function (x) { return x.id === q.id; }); return q.resp === 'pending' && p && p.bot; })) delay = (1200 + Math.random() * 800) / (this.speed || 1);
     } else if (g.players[g.turn].bot) {
       // about 10 seconds per bot turn: roughly 5s to draw, 5s to play and discard
-      delay = Math.max((4600 + Math.random() * 350) / (this.speed || 1), this.lockLeft() + 250, (this.freezeUntil || 0) - Date.now() + 300);
+      // the draw takes a few seconds; after that a bot that is down lays its cards quickly, one after another
+      const bp = g.players[g.turn];
+      const base = g.phase === 'draw' ? 4600 + Math.random() * 350 : (bp.down ? 750 + Math.random() * 250 : 2600 + Math.random() * 300);
+      delay = Math.max(base / (this.speed || 1), this.lockLeft() + 250, (this.freezeUntil || 0) - Date.now() + 300);
     }
     if (delay === null) return;
     this.botTimer = setTimeout(function () {
@@ -2887,43 +2906,19 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
     if (!autoLay || !V || V.status !== 'playing' || V.pending) return stop();
     const mi = meIdx(V), me = V.players[mi];
     if (!me || !me.down || V.turn !== mi || frozenSecs() > 0 || building) return stop();
+    // auto-play asks the host for the move an expert computer player would make for you
     let pick = null;
-    if (V.phase === 'draw') {
-      if (V.lockMs > 0) return stop();                // the buy window is still open; we re-check when it closes
-      const top = V.discard[V.discard.length - 1];
-      // Auto only takes the discard when it plays on a set right away, or when it is one away from playing on a set
-      // and a card already in my hand fills that gap (so the two of them go down together).
-      const useTop = !!top && !V.discardDead && (E.isJoker(top) || V.melds.some(function (m) {
-        return E.layoffOptions(m, top).length > 0 || V.hand.some(function (hc) { return !E.isJoker(hc) && !!E.layoffPlan(m, [top, hc]); });
-      }));
-      pick = { type: 'draw', from: useTop ? 'discard' : 'stock' };
-    } else if (V.phase === 'play') {
-      if (V.hand.length === 2 && E.goOutPlan(V.melds, V.hand)) pick = { type: 'goOut' };
-      for (let pass = 0; pass < 2 && !pick && V.hand.length > 2; pass++) {   // real cards first, jokers last
-        for (let i = 0; i < V.hand.length && !pick; i++) {
-          const c = V.hand[i]; if (E.isJoker(c) !== (pass === 1)) continue;
-          for (let j = 0; j < V.melds.length; j++) {
-            const opts = E.layoffOptions(V.melds[j], c);
-            if (opts.length) { pick = { type: 'layoff', id: c.id, meldId: V.melds[j].id, end: opts.indexOf('high') >= 0 ? 'high' : (opts.indexOf('low') >= 0 ? 'low' : undefined) }; break; }
-          }
-        }
-      }
-      if (!pick && V.hand.length >= 2) {       // nothing plays: throw the card least likely to ever fit
-        let pool = V.hand.filter(function (c) { return !E.isJoker(c); }); if (!pool.length) pool = V.hand;
-        let best = null, bs = Infinity;
-        pool.forEach(function (c) { const sc = autoFit(c, V.melds, V.hand) * 100 - E.cardPoints(c); if (sc < bs) { bs = sc; best = c; } });
-        pick = { type: 'discard', id: best.id };
-      } else if (!pick && V.hand.length === 1) pick = { type: 'end' };
-    }
+    if (V.phase === 'draw') { if (V.lockMs > 0) return stop(); pick = { type: 'auto' }; }   // the buy window is still open; we re-check when it closes
+    else if (V.phase === 'play') pick = { type: 'auto' };
     if (!pick) return stop();
     const key = V.round + ':' + V.turn + ':' + V.phase + ':' + V.hand.map(function (c) { return c.id; }).join(',') + ':' + V.melds.length + ':' + V.discardSeq;
     if (key === autoKey) return;           // this exact move is already queued or was just tried
     stop(); autoKey = key; autoRetry = 0;
     autoTimer = setTimeout(function () {
       autoTimer = null;
-      if (autoLay) { try { if (pick.type === 'layoff') Sound.layoff(); } catch (e) { /* ignore */ } act(pick); }
+      if (autoLay) act(pick);
       setTimeout(function () { if (autoKey === key && autoRetry++ < 2) { autoKey = ''; scheduleAuto(); } }, 2500);   // if nothing happened, try again
-    }, pick.type === 'draw' ? 700 : 600);
+    }, V.phase === 'draw' ? 700 : 600);
   }
 
   function name() { return (document.getElementById('nm') && document.getElementById('nm').value.trim()) || store('local', 'rummy.name') || 'Player'; }
@@ -3311,6 +3306,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       V.online && V.code ? h('span', { class: 'chip' }, 'Room ' + V.code) : null,
       h('span', { class: 'grow' }),
       V.hostId === V.youId && V.players.some(function (p) { return p.bot; }) ? h('button', { class: 'ghost small', onclick: function () { const o = [1, 2, 3, 5]; net.send({ t: 'speed', v: o[(o.indexOf(V.speed || 1) + 1) % o.length] }); } }, 'Speed: ' + (V.speed || 1) + 'x') : null,
+      V.hostId === V.youId ? h('button', { class: 'ghost small', title: 'How long everyone has to press Buy after a discard', onclick: function () { const o = [0, 3000, 1500]; net.send({ t: 'buywin', v: o[(o.indexOf(V.buyMs || 0) + 1) % o.length] }); } }, 'Buy time: ' + (V.buyMs ? V.buyMs / 1000 + 's' : 'normal')) : null,
       V.hostId === V.youId && V.players.some(function (p) { return p.bot; }) ? h('button', { class: (V.paused ? 'orange' : 'ghost') + ' small', onclick: function () { net.send({ t: 'pause', on: !V.paused }); } }, V.paused ? 'Resume' : 'Pause') : null,
       bigBtn(),
       soundBtn(), calmBtn(),
@@ -3568,7 +3564,23 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
           act({ type: 'down', groups: types.map(function (t, i) { return { type: t, ids: bgroups[i].slice() }; }) });
         } }, 'Lay down'),
         h('button', { class: 'orange', onclick: function () {
-          const g = Bots.findDown(V.hand, V.contract);
+          // start from the groups you made in your hand, then let the computer fill whatever is left
+          const types2 = contractTypes(), usedIds = {}, mine = [];
+          types2.forEach(function (t) {
+            const gr = groups.find(function (g2) {
+              if (g2.some(function (id) { return usedIds[id]; })) return false;
+              const cs = groupCards(g2); return cs.length >= (t === 'book' ? 3 : 4) && !!E.validateGroup(t, cs);
+            });
+            if (gr) { gr.forEach(function (id) { usedIds[id] = true; }); mine.push({ type: t, ids: gr.slice() }); } else mine.push(null);
+          });
+          let g = null;
+          if (mine.some(Boolean)) {
+            const need = { b: 0, r: 0 }; mine.forEach(function (m, i) { if (!m) need[types2[i] === 'book' ? 'b' : 'r']++; });
+            let rest = [];
+            if (need.b + need.r > 0) { const fd = Bots.findDown(V.hand.filter(function (c) { return !usedIds[c.id]; }), need); if (fd) rest = fd.slice(); else rest = null; }
+            if (rest) { g = mine.map(function (m, i) { if (m) return m; const k = rest.findIndex(function (x) { return x.type === types2[i]; }); return k >= 0 ? rest.splice(k, 1)[0] : null; }); if (g.some(function (x) { return !x; })) g = null; }
+          }
+          if (!g) g = Bots.findDown(V.hand, V.contract);
           if (!g) { toast("You can't go down with this hand yet."); return; }
           const pd2 = E.planDown(V.hand, g, V.melds); const gg = pd2 && !pd2.error ? pd2.groups : g;
           bgroups = gg.map(function (x) { return sortGroup(x.type, x.ids); }); bactive = 0; Sound.meld(); render();
@@ -4116,6 +4128,7 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
       }
       const card = e.target.closest && e.target.closest('.hand .card');
       if (!card) return;
+      if (building && card.classList.contains('used')) return;   // a greyed card is already placed: grab it in the set instead
       if (building) { d = { card: card, mem: [card], id: card.dataset.id, x: e.clientX, y: e.clientY, on: false, pid: e.pointerId, build: true }; return; }
       const gr = groups.find(function (g) { return g.indexOf(card.dataset.id) >= 0; });
       const mem = Array.prototype.filter.call(document.querySelectorAll('.hand .card'), function (c) { return gr ? gr.indexOf(c.dataset.id) >= 0 : c === card; });
@@ -4263,4 +4276,4 @@ window.DOG_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJYAAADLCAYAAACM
 </script>
 </body>
 </html>
-<!-- build 1796169800 -->
+<!-- build 1796198243 -->
